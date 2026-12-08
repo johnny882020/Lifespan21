@@ -13,7 +13,7 @@ import base64, gzip, json, sys
 from pathlib import Path
 
 HERE = Path(__file__).parent
-CSV_COLS = ["path", "qid", "event", "duration_days", "photo_year", "split", "pilot_role"]
+CSV_COLS = ["path", "qid", "event", "duration_days", "photo_year", "age", "gender", "split", "pilot_role"]
 
 
 def blobs():
@@ -36,8 +36,24 @@ TMP, OUT = "/tmp/fs", "/kaggle/working/out"
 os.makedirs(TMP, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 open(f"{{TMP}}/train_facescore.py", "wb").write(gzip.decompress(base64.b64decode(SCRIPT_B64)))
 open(f"{{TMP}}/wiki_split.csv", "wb").write(gzip.decompress(base64.b64decode(CSV_B64)))
-subprocess.run([sys.executable, "-m", "pip", "install", "-q", "lifelines"], check=True)
 subprocess.run(["nvidia-smi"])
+
+# no internet on this account's Kaggle sessions: everything comes from attached datasets
+def find(pattern):
+    hits = sorted(glob.glob(pattern, recursive=True))
+    if not hits:
+        sys.exit(f"not found in /kaggle/input: {{pattern}}")
+    return hits[0]
+
+try:
+    import timm
+except ImportError:
+    subprocess.run([sys.executable, "-m", "pip", "install", "--no-deps", "-q", find("/kaggle/input/**/timm-*.whl")], check=True)
+    import timm
+import torch
+print("python", sys.version.split()[0], "torch", torch.__version__, "timm", timm.__version__, flush=True)
+WEIGHTS = find("/kaggle/input/**/efficientnet_b3.ra2_in1k.safetensors")
+CROP = os.path.dirname(find("/kaggle/input/**/wiki_crop/00"))   # folder that holds wiki_crop/
 
 # results of earlier runs attached as inputs: copy them in, their seeds are then skipped
 for f in glob.glob("/kaggle/input/**/out/*", recursive=True):
@@ -45,19 +61,24 @@ for f in glob.glob("/kaggle/input/**/out/*", recursive=True):
         shutil.copy(f, OUT)
 print("already finished:", sorted(os.listdir(OUT)), flush=True)
 
-# download and shrink the images once, before the GPU processes start
+# check every image against our checksums, then shrink them once, before the GPU processes start
+import hashlib, pandas as pd
+paths = pd.read_csv(f"{{TMP}}/wiki_split.csv").path.tolist()
+md5 = pd.read_csv(find("/kaggle/input/**/image_md5.csv")).set_index("path").md5
+bad = [p for p in paths if hashlib.md5(open(f"{{CROP}}/wiki_crop/{{p}}", "rb").read()).hexdigest() != md5.get(p)]
+print(f"image check: {{len(paths) - len(bad)}} identical, {{len(bad)}} different", flush=True)
+if bad:
+    sys.exit(f"images differ from ours, e.g. {{bad[:3]}}")
 spec = importlib.util.spec_from_file_location("tf", f"{{TMP}}/train_facescore.py")
 tf = importlib.util.module_from_spec(spec); spec.loader.exec_module(tf)
-import pandas as pd
-root = tf.ensure_images(f"{{TMP}}/wiki")
-tf.preresize(root, pd.read_csv(f"{{TMP}}/wiki_split.csv").path.tolist(), 340)
-os.remove(f"{{TMP}}/wiki/wiki_crop.tar")
+tf.preresize(__import__("pathlib").Path(CROP) / "wiki_crop", paths, 340, f"{{TMP}}/work")
 
 
 def run(gpu, seeds):
-    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu))
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), HF_HUB_OFFLINE="1")
     cmd = [sys.executable, f"{{TMP}}/train_facescore.py", "--csv", f"{{TMP}}/wiki_split.csv", "--stage", STAGE,
-           "--seeds", ",".join(map(str, seeds)), "--data-dir", f"{{TMP}}/wiki", "--preresize", "340",
+           "--seeds", ",".join(map(str, seeds)), "--data-dir", CROP, "--preresize", "340",
+           "--work-dir", f"{{TMP}}/work", "--weights", WEIGHTS,
            "--out-dir", OUT, "--ckpt-dir", f"{{TMP}}/ckpt{{gpu}}", "--workers", "2"] + EXTRA
     with open(f"{{OUT}}/log_{{STAGE}}_gpu{{gpu}}.txt", "a") as log:
         p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -85,7 +106,8 @@ def kaggle(user, stage, gpu_seeds, resume_from, smoke=False):
     (d / "run.py").write_text(KAGGLE_RUN.format(stage=stage, gpu_seeds=gpu_seeds, extra=extra, script=script, csv=csv))
     meta = {"id": f"{user}/{slug}", "title": slug, "code_file": "run.py", "language": "python",
             "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_tpu": False,
-            "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "dataset_sources": [],
+            "enable_internet": False, "machine_shape": "NvidiaTeslaT4",
+            "dataset_sources": ["medrinemoringa/wiki-crop", f"{user}/facescore-wiki-support"],
             "competition_sources": [], "kernel_sources": resume_from, "model_sources": []}
     (d / "kernel-metadata.json").write_text(json.dumps(meta, indent=1))
     print(d)
@@ -101,7 +123,7 @@ def colab():
            "continues where it stopped: just run the cells again.\n\nStages: `pilot` (seed 0), `final` (seeds 0-9), "
            "`shuffled` (seed 0), `era` (seeds 0-2). Free Colab: one or two seeds per session."),
         code("!nvidia-smi\nfrom google.colab import drive\ndrive.mount('/content/drive')\n"
-             "BASE = '/content/drive/MyDrive/facescore_wiki'\n!mkdir -p {BASE}\n!pip -q install lifelines"),
+             "BASE = '/content/drive/MyDrive/facescore_wiki'\n!mkdir -p {BASE}\n!pip -q install timm"),
         code(f"import base64, gzip\nSCRIPT_B64 = {script!r}\nCSV_B64 = {csv!r}\n"
              "open('/content/train_facescore.py','wb').write(gzip.decompress(base64.b64decode(SCRIPT_B64)))\n"
              "open('/content/wiki_split.csv','wb').write(gzip.decompress(base64.b64decode(CSV_B64)))\nprint('ready')"),

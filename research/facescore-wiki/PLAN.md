@@ -144,3 +144,70 @@ Beyond the paper:
    shuffled-label option) and a Kaggle notebook.
 4. GPU: pilot → review the curves together → ensemble + controls.
 5. Test scoring, statistics, write-up.
+
+---
+
+## Amendment 1 (8 Dec 2026, before any real GPU run): independent review
+
+An independent reviewer (senior data scientist role) checked this plan, the dataset and the
+training code before the pilot. It found 2 blockers, 9 major and 6 minor findings. What changed:
+
+**Fixed in the code before the pilot**
+1. *Network*: the Hugging Face port of EfficientNet-B3 had broken batch-norm settings (momentum 0.99 in
+   54 of 78 layers) and different input scaling. Now `timm` `efficientnet_b3.ra2_in1k`, exactly as the
+   authors' code (`timm.create_model(..., drop_rate=0.3)` with a new 1-output head).
+2. *Stale results*: every checkpoint and output is tagged with a hash of the data and settings; a run
+   never resumes or skips because of files from another configuration. Smoke tests get their own prefix.
+3. *Loss*: summed over events, as the authors' code (was averaged; that changed the effective weight decay).
+4. *Time zero*: photo dates are year-only, so time zero is now 1 January of the year after the photo.
+   People who died in the photo year are excluded (before, only half of them were). Dataset now:
+   29,259 people, 6,560 deaths; train 18,916 / 6,174 deaths; test 10,343 / 386 deaths.
+5. *Pilot curves*: losses on sets of different size are not comparable, so the pilot logs, per epoch:
+   face C-index, mean log-likelihood gain per event over a null model (in batches of 32), age-only C,
+   C of age + sex + face, and the face hazard ratio per SD adjusted for age and sex (with its z-value).
+6. Predictions are also saved at epochs 16 and 20. The authors' code trains 50 epochs on a 40% sample
+   each, i.e. 20 passes, while the paper text says 40 epochs. **Epoch 40 stays the primary result**;
+   16 and 20 are reported as a sensitivity analysis.
+7. Kaggle sessions on this account have no internet. Images come from a public Kaggle copy of
+   `wiki_crop`, and every image is checked against our MD5 checksums before training. Weights come from
+   a private dataset.
+
+**Statistics (replaces parts of section 5)**
+* *Primary test*: in the test years, a Cox model with age (spline) + sex + face score. The face score's
+  hazard ratio per SD and its likelihood-ratio test. This is the paper's own age-adjusted analysis
+  (Supplementary Fig. 8f).
+* *Primary effect size*: the change in Uno's C-index (truncated at 9 years) from adding the face to age + sex,
+  estimated with repeated 5-fold cross-validation *inside the test years*, with CIs from 500 bootstrap
+  resamples, the cross-validation redone in each one. Weights fitted on the training years are not used,
+  because face scores there are in-sample.
+* *Horizons*: 1, 3, 5 and 9 years (the shortest test follow-up is about 9 years). Nothing under 1 year.
+* Calibration baseline and decision thresholds come from cross-validation inside the test years, or from
+  fixed quantiles; never from the training years.
+* *Generalisation gap*: compared on similar case mix (training photos from 2005 on), as the face's gain
+  over age, not as the raw training C.
+
+**Decision rules for the pilot (replace section 4's)**
+* Over-fitting: the check-set gain of face over age (3-epoch moving average) falls by at least 2 standard
+  errors from its peak by epoch 40 → epoch 20 becomes a co-primary result, declared before the test.
+* Under-fitting: at epoch 40 the check-set face hazard ratio per SD is not above 1 (z < 2) → report it;
+  no tuning on the test years.
+
+**Controls (relabelled)**
+* The shuffled-label model checks the *evaluation pipeline* (the split leaves no path for test labels into
+  training). Pass: |test C − 0.5| < 0.03.
+* The era arm (3 models) is compared with seeds 0-2 of the main ensemble, not with all 10.
+
+**Sensitivity analyses added (CPU, before the test is opened)**
+* Greyscale or scanned-looking test photos (about 2% of a sample, with a higher death rate): flagged and
+  excluded, as these are likely archival photos with a wrong photo year.
+* Fame: number of Wikipedia language editions per person from Wikidata, as an adjustment. Deaths may be
+  recorded less often for less famous people. Observed vs expected deaths (life tables) by age and sex.
+* Ages under 10 excluded; conflicting Wikidata death dates; deaths recorded on 1 January (year-only
+  precision); sex missing as its own category.
+
+**Test-set sealing**: the training script never computes test metrics. The evaluation script refuses to
+open the test years until every planned model is present and the settings hash is frozen.
+
+**Fidelity gaps to disclose**: the paper's own photos had the background masked to an oval, while Wiki
+crops keep the background. People are matched to Wikidata by name + birth date instead of page id.
+Runs are seeded but not bit-for-bit reproducible.

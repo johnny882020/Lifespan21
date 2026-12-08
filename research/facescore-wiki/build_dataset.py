@@ -125,15 +125,17 @@ def main():
     # one photo per person: keep the earliest, as the paper keeps one photo per patient
     df = df.sort_values("photo_year").drop_duplicates("qid", keep="first")
 
-    df["photo_date"] = df.photo_year.map(lambda y: dt.date(y, 7, 1))
+    # photo dates are year-only. Time zero = 1 January of the year after the photo (landmark), so a
+    # death in the photo year is never half kept and half dropped; such people are excluded.
+    df["photo_date"] = df.photo_year.map(lambda y: dt.date(y + 1, 1, 1))
     df["death_date"] = df.death.map(lambda s: dt.date.fromisoformat(s) if s and re.match(r"^\d{4}-\d\d-\d\d$", s) and not s.startswith("0") else None)
     # deaths after the censoring date are not counted, as in the paper
     df["event"] = (df.death_date.notna() & df.death_date.map(lambda d: d is not None and d < CENSOR)).astype(int)
     end = df.death_date.where(df.event == 1, CENSOR)
     df["duration_days"] = [(e - p).days for e, p in zip(end, df.photo_date)]
-    df["age"] = [(p - b).days / 365.25 for p, b in zip(df.photo_date, df.dob)]
+    df["age"] = [(dt.date(y, 7, 1) - b).days / 365.25 for y, b in zip(df.photo_year, df.dob)]  # age when photographed
     n1 = len(df)
-    # paper: drop photos after death and survival over 100 years. We also drop impossible ages
+    # paper: drop photos after death (here: deaths before time zero, i.e. in the photo year) and survival over 100 years. We also drop impossible ages
     # (photo before birth) and people who would be over 100 at censoring with no recorded death,
     # whose death is almost certainly missing from Wikidata.
     age_at_censor = [(CENSOR - b).days / 365.25 for b in df.dob]
