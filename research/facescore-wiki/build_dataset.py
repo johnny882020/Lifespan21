@@ -49,11 +49,16 @@ def load_meta():
     return df
 
 
-def sparql(q, tries=5):
+def sparql(q, tries=8):
     for k in range(tries):
-        r = requests.post(SPARQL, data={"query": q}, headers={"User-Agent": UA, "Accept": "application/sparql-results+json"}, timeout=120)
-        if r.status_code == 200:
-            return r.json()["results"]["bindings"]
+        try:
+            r = requests.post(SPARQL, data={"query": q}, headers={"User-Agent": UA, "Accept": "application/sparql-results+json"}, timeout=120)
+            if r.status_code == 200:
+                return r.json()["results"]["bindings"]
+        except (requests.RequestException, ValueError) as ex:
+            print("  sparql network error", type(ex).__name__, "retrying", flush=True)
+            time.sleep(15 * (k + 1))
+            continue
         wait = int(r.headers.get("Retry-After", 10 * (k + 1)))
         print("  sparql", r.status_code, "waiting", wait, flush=True)
         time.sleep(min(wait, 90))
