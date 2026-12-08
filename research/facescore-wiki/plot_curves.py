@@ -10,6 +10,11 @@ import matplotlib.pyplot as plt
 
 src, out = sys.argv[1], sys.argv[2]
 d = pd.read_csv(src)
+TARGET = int(sys.argv[3]) if len(sys.argv) > 3 else 40   # the epoch the rules are judged at
+for col in ["check_log_hr_sd", "check_log_hr_sd_se", "check_hr_sd_z", "check_c", "check_c_age",
+            "check_c_age_face", "check_gain", "trainsample_gain", "train_gain"]:
+    if col not in d:
+        d[col] = np.nan   # e.g. the Cox fit failed at every epoch
 e = d.epoch.values
 INK, MUTED, GRID = "#1f2328", "#6e7781", "#e6e8eb"
 C1, C2, C3 = "#2f6fbf", "#d9822b", "#3a9a5b"
@@ -50,15 +55,23 @@ a.set_xlabel("epoch"); a.legend(frameon=False, fontsize=8, loc="best")
 a = ax[1, 1]; a.axis("off")
 last = len(d) - 1
 lines = []
-if np.isfinite(ma).any() and last >= 2:
+final = int(e[last]) == TARGET
+if not final:
+    lines += [f"INTERIM: {int(e[last])} of {TARGET} epochs. Rules are judged at epoch {TARGET} only.", ""]
+ok_over = final and np.isfinite(ma[last]) and np.isfinite(se[last]) and se[last] > 0 and np.isfinite(ma).any()
+if ok_over:
     peak = np.nanmax(ma); peak_ep = int(e[np.nanargmax(ma)])
     drop = (peak - ma[last]) / se[last]
-    over = drop >= 2
-    lines += [f"Over-fitting rule: moving average at epoch {int(e[last])} is {drop:.1f} SE below its peak",
-              f"(peak at epoch {peak_ep}). Threshold 2 SE → {'TRIGGERED: epoch 20 becomes co-primary' if over else 'not triggered'}"]
+    lines += [f"Over-fitting rule: moving average at epoch {TARGET} is {drop:.1f} SE below its peak",
+              f"(peak at epoch {peak_ep}). Threshold 2 SE → {'TRIGGERED: epoch 20 becomes co-primary' if drop >= 2 else 'not triggered'}"]
+else:
+    lines += ["Over-fitting rule: NOT EVALUABLE" + (" yet" if not final else " (missing or non-finite values)")]
 z = d.check_hr_sd_z.iloc[last]
-lines += ["", f"Under-fitting rule: face HR per SD z = {z:.1f} at epoch {int(e[last])}",
-          f"Threshold z ≥ 2 → {'signal present' if z >= 2 else 'UNDER-FITTING / no signal'}"]
+if final and np.isfinite(z):
+    lines += ["", f"Under-fitting rule: face HR per SD z = {z:.1f} at epoch {TARGET}",
+              f"Threshold z ≥ 2 → {'signal present' if z >= 2 else 'UNDER-FITTING / no signal'}"]
+else:
+    lines += ["", "Under-fitting rule: NOT EVALUABLE" + (" yet" if not final else " (non-finite z)")]
 lines += ["", f"Epochs logged: {len(d)};  seconds per epoch: median {int(d.seconds.median())}",
           f"Check HR per SD at epoch {int(e[last])}: {np.exp(lh[last]):.2f} "
           f"(95% CI {np.exp(lh[last]-1.96*se[last]):.2f}-{np.exp(lh[last]+1.96*se[last]):.2f})",

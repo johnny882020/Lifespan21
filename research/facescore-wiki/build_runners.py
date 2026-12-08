@@ -80,6 +80,10 @@ tf = importlib.util.module_from_spec(spec); spec.loader.exec_module(tf)
 tf.preresize(__import__("pathlib").Path(CROP) / "wiki_crop", paths, 340, f"{{TMP}}/work")
 
 
+import time as _time
+DEADLINE = _time.time() + 11.5 * 3600   # stop before Kaggle's 12-hour limit so /kaggle/working is saved
+
+
 def run(gpu, seeds):
     env = dict(os.environ, CUDA_VISIBLE_DEVICES=str(gpu), HF_HUB_OFFLINE="1")
     cmd = [sys.executable, f"{{TMP}}/train_facescore.py", "--csv", f"{{TMP}}/wiki_split.csv", "--stage", STAGE,
@@ -88,6 +92,13 @@ def run(gpu, seeds):
            "--out-dir", OUT, "--ckpt-dir", f"/kaggle/working/ckpt{{gpu}}", "--workers", "2"] + EXTRA
     with open(f"{{OUT}}/log_{{STAGE}}_gpu{{gpu}}.txt", "a") as log:
         p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        def guard():
+            while p.poll() is None:
+                if _time.time() > DEADLINE:
+                    print(f"[gpu{{gpu}}] 11.5 h reached: stopping; resume from the saved checkpoint", flush=True)
+                    p.terminate(); return
+                _time.sleep(30)
+        threading.Thread(target=guard, daemon=True).start()
         for line in p.stdout:
             if "Warning" in line or "warn(" in line:
                 continue

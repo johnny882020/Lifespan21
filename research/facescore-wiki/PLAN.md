@@ -220,3 +220,10 @@ Reviewer verdict on the fixes: go for the pilot. Also changed: the over-fitting 
 (above). The run hash now also covers the training script, the weights file and the pre-resize size.
 Kaggle checkpoints are saved as kernel output, so a seed cut off by the 12-hour limit resumes in the
 next run. The training gain over a null model is logged on the same scale as the check-set gain.
+
+### Amendment 1c (8 Dec 2026, reviewer's second re-check; still before the pilot)
+Verdict: go, after a 2-epoch Kaggle smoke test. Added: the rule plot judges the rules only at epoch 40 and
+reports "not evaluable" for missing or non-finite values. The Kaggle runner stops its models at 11.5 hours
+so the session's output (with checkpoints) is saved. Sensitivity analyses also exclude ages over 95 at the
+photo (11 people up to age 121, likely misdated). The frozen EfficientNet baseline lacks 38 people (8 in test)
+who were outside the first dataset's age range; it is re-embedded or reported with its own n.
