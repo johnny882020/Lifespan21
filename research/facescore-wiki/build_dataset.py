@@ -1,0 +1,145 @@
+"""Build the IMDB-WIKI (wiki subset) survival dataset, following the paper's filters.
+
+Step 1: filter wiki.mat as in Heckenbach et al. 2026 (single face, face_score>1, name present).
+Step 2: match each person to Wikidata by English label/sitelink title + exact birth date,
+        and fetch the date of death (P570) through the Wikidata SPARQL endpoint.
+Output: work/wiki_survival.csv
+"""
+import sys, time, json, re, unicodedata, datetime as dt
+from pathlib import Path
+import numpy as np, pandas as pd, scipy.io as sio, requests
+from PIL import Image
+
+ROOT = Path(sys.argv[1])            # .../data_wiki/wiki_crop
+OUT = Path(sys.argv[2])             # .../work
+CENSOR = dt.date(2026, 11, 1)       # Wikidata deaths are recorded up to about now
+UA = "facescore-replication-research/0.1 (non-commercial research script)"
+SPARQL = "https://query.wikidata.org/sparql"
+
+
+def matlab_to_date(d):
+    try:
+        return (dt.date.fromordinal(int(d)) - dt.timedelta(days=366))
+    except (ValueError, OverflowError):
+        return None
+
+
+def norm(s):
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"\(.*?\)", "", s)
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def load_meta():
+    m = sio.loadmat(ROOT / "wiki.mat")["wiki"][0, 0]
+    rows = []
+    for i in range(m["dob"].shape[1]):
+        name = m["name"][0, i]
+        name = str(name[0]) if len(name) else ""
+        rows.append(dict(
+            path=str(m["full_path"][0, i][0]), name=name,
+            dob=matlab_to_date(m["dob"][0, i]), photo_year=int(m["photo_taken"][0, i]),
+            gender=float(m["gender"][0, i]), face_score=float(m["face_score"][0, i]),
+            second=float(m["second_face_score"][0, i])))
+    df = pd.DataFrame(rows)
+    n0 = len(df)
+    df = df[np.isnan(df.second) & (df.face_score > 1.0) & (df.name.str.len() > 0) & df.dob.notna()]
+    df = df[(df.dob.map(lambda d: d.year if d else 0) > 1850)]
+    print(f"metadata {n0} -> {len(df)} after face/name filters", flush=True)
+    return df
+
+
+def sparql(q, tries=5):
+    for k in range(tries):
+        r = requests.post(SPARQL, data={"query": q}, headers={"User-Agent": UA, "Accept": "application/sparql-results+json"}, timeout=120)
+        if r.status_code == 200:
+            return r.json()["results"]["bindings"]
+        wait = int(r.headers.get("Retry-After", 10 * (k + 1)))
+        print("  sparql", r.status_code, "waiting", wait, flush=True)
+        time.sleep(min(wait, 90))
+    raise RuntimeError("SPARQL failed")
+
+
+def fetch_by_birthdates(dates, cache):
+    todo = [d for d in dates if d not in cache]
+    B = 40
+    for j in range(0, len(todo), B):
+        chunk = todo[j:j + B]
+        vals = " ".join(f'"{d}T00:00:00Z"^^xsd:dateTime' for d in chunk)
+        q = f"""SELECT ?item ?b ?label ?title ?death WHERE {{
+  VALUES ?b {{ {vals} }}
+  ?item p:P569/psv:P569 [wikibase:timeValue ?b; wikibase:timePrecision 11].
+  ?item wdt:P31 wd:Q5.
+  OPTIONAL {{ ?item rdfs:label ?label FILTER(lang(?label)="en") }}
+  OPTIONAL {{ ?sl schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?title }}
+  OPTIONAL {{ ?item wdt:P570 ?death }}
+}}"""
+        res = sparql(q)
+        for d in chunk:
+            cache[d] = []
+        for r in res:
+            d = r["b"]["value"][:10]
+            cache.setdefault(d, []).append(dict(
+                item=r["item"]["value"].rsplit("/", 1)[-1],
+                label=r.get("label", {}).get("value", ""), title=r.get("title", {}).get("value", ""),
+                death=r.get("death", {}).get("value", "")[:10]))
+        if (j // B) % 10 == 0:
+            print(f"  birthdates {j + len(chunk)}/{len(todo)}", flush=True)
+            (OUT / "wd_cache.json").write_text(json.dumps(cache))
+        time.sleep(1.0)
+    (OUT / "wd_cache.json").write_text(json.dumps(cache))
+    return cache
+
+
+def main():
+    OUT.mkdir(exist_ok=True, parents=True)
+    df = load_meta()
+    cache_p = OUT / "wd_cache.json"
+    cache = json.loads(cache_p.read_text()) if cache_p.exists() else {}
+    dates = sorted({d.isoformat() for d in df.dob})
+    print("distinct birth dates", len(dates), flush=True)
+    cache = fetch_by_birthdates(dates, cache)
+
+    items, deaths, amb = [], [], 0
+    for r in df.itertuples():
+        cands = cache.get(r.dob.isoformat(), [])
+        n = norm(r.name)
+        hit = {c["item"]: c for c in cands if n and (norm(c["label"]) == n or norm(c["title"]) == n)}
+        if len(hit) == 1:
+            c = next(iter(hit.values()))
+            items.append(c["item"]); deaths.append(c["death"])
+        else:
+            amb += len(hit) > 1
+            items.append(None); deaths.append(None)
+    df["qid"], df["death"] = items, deaths
+    print(f"matched {df.qid.notna().sum()} / {len(df)} (ambiguous {amb})", flush=True)
+    df = df[df.qid.notna()].copy()
+
+    # one photo per person: keep the earliest, as the paper keeps one photo per patient
+    df = df.sort_values("photo_year").drop_duplicates("qid", keep="first")
+
+    df["photo_date"] = df.photo_year.map(lambda y: dt.date(y, 7, 1))
+    df["death_date"] = df.death.map(lambda s: dt.date.fromisoformat(s) if s and re.match(r"^\d{4}-\d\d-\d\d$", s) and not s.startswith("0") else None)
+    df["event"] = df.death_date.notna().astype(int)
+    end = df.death_date.where(df.event == 1, CENSOR)
+    df["duration_days"] = [(e - p).days for e, p in zip(end, df.photo_date)]
+    df["age"] = [(p - b).days / 365.25 for p, b in zip(df.photo_date, df.dob)]
+    n1 = len(df)
+    df = df[(df.duration_days > 0) & (df.duration_days < 100 * 365.25) & (df.age >= 10) & (df.age <= 100)]
+    print(f"survival filters {n1} -> {len(df)}", flush=True)
+
+    ok = []
+    for p in df.path:
+        try:
+            with Image.open(ROOT / p) as im:
+                ok.append(min(im.size) >= 150)
+        except Exception:
+            ok.append(False)
+    df = df[np.array(ok)]
+    print(f"final dataset {len(df)} images, deaths {df.event.sum()}", flush=True)
+    cols = ["path", "qid", "name", "dob", "photo_year", "gender", "age", "event", "duration_days", "face_score"]
+    df[cols].to_csv(OUT / "wiki_survival.csv", index=False)
+
+
+if __name__ == "__main__":
+    main()
