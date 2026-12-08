@@ -1,6 +1,6 @@
 """Build the platform launchers for train_facescore.py from one place.
 
-  python build_runners.py kaggle <kaggle_user> <stage> <gpu0 seeds> [<gpu1 seeds>] [--smoke] [--resume-from user/slug ...]
+  python build_runners.py kaggle <kaggle_user> <stage> <gpu0 seeds> [<gpu1 seeds>] [--smoke] [--suffix v2] [--resume-from user/slug ...]
   python build_runners.py colab
 
 Kaggle: writes kaggle/<slug>/{run.py,kernel-metadata.json}; push with `kaggle kernels push -p kaggle/<slug>`.
@@ -113,11 +113,11 @@ print("outputs:", sorted(os.listdir(OUT)), flush=True)
 '''
 
 
-def kaggle(user, stage, gpu_seeds, resume_from, smoke=False):
+def kaggle(user, stage, gpu_seeds, resume_from, smoke=False, suffix=""):
     extra = ["--limit", "600", "--epochs", "2"] if smoke else []
     script, csv = blobs()
     tag = "-".join(f"{s[0]}to{s[-1]}" if len(s) > 1 else str(s[0]) for s in gpu_seeds if s)
-    slug = f"facescore-wiki-{stage}-s{tag}" + ("-smoke" if smoke else "")
+    slug = f"facescore-wiki-{stage}-s{tag}" + ("-smoke" if smoke else "") + (f"-{suffix}" if suffix else "")
     d = HERE / "kaggle" / slug
     d.mkdir(parents=True, exist_ok=True)
     (d / "run.py").write_text(KAGGLE_RUN.format(stage=stage, gpu_seeds=gpu_seeds, extra=extra, script=script, csv=csv))
@@ -163,7 +163,10 @@ if __name__ == "__main__":
     else:
         smoke = "--smoke" in a
         a = [x for x in a if x != "--smoke"]
+        suffix = ""
+        if "--suffix" in a:  # new kernel slug (e.g. v2) instead of a new version of a running kernel
+            i = a.index("--suffix"); suffix = a[i + 1]; del a[i:i + 2]
         resume = a[a.index("--resume-from") + 1:] if "--resume-from" in a else []
         pos = a[:a.index("--resume-from")] if "--resume-from" in a else a
         user, stage, seeds = pos[1], pos[2], [[int(x) for x in s.split(",")] for s in pos[3:]]
-        kaggle(user, stage, seeds, resume, smoke)
+        kaggle(user, stage, seeds, resume, smoke, suffix)

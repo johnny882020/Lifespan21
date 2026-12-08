@@ -187,10 +187,16 @@ def predict(net, root, df, c, args, dev):
     dl = torch.utils.data.DataLoader(DS(root, df, transforms(c, False)), batch_size=128, num_workers=args.workers)
     out = np.zeros(len(df)); net.eval()
     with torch.inference_mode():
-        for x, _, _, i in dl:
-            with torch.autocast(dev.type, dtype=torch.float16, enabled=dev.type == "cuda"):
-                out[i.numpy()] = net(x.to(dev, non_blocking=True)).float().squeeze(-1).cpu().numpy()
+        for x, _, _, i in dl:  # scoring in full fp32: fp16 outputs overflowed to inf in pilot v1
+            out[i.numpy()] = net(x.to(dev, non_blocking=True)).float().squeeze(-1).cpu().numpy()
     return out
+
+
+def forward_risk(net, x, dev):
+    """training forward: backbone in fp16 autocast, head (pool, dropout, linear) in fp32 so the risk cannot overflow"""
+    with torch.autocast(dev.type, dtype=torch.float16, enabled=dev.type == "cuda"):
+        f = net.forward_features(x)
+    return net.forward_head(f.float()).float().squeeze(-1)
 
 
 def harrell_c(time_, event, risk):
@@ -242,7 +248,11 @@ def monitor(d, risk):
     gain = mean partial log-likelihood gain per event over a null model (risk 0), in random batches of 32;
     c = face C-index; c_age = age-only C; c_age_face = C of a Cox model age(+sex) + face fitted on this set
     (descriptive only); hr_sd = hazard ratio per SD of face score adjusted for age and sex."""
-    out = {"c": cindex(d, risk), "c_age": cindex(d, d.age.values)}
+    risk = np.asarray(risk, dtype=float); ok = np.isfinite(risk)
+    out = {"n_nonfinite": int((~ok).sum())}
+    if not ok.all():  # metrics on finite scores only; the count is logged and flagged by the watcher
+        d, risk = d[ok], risk[ok]
+    out.update({"risk_sd": float(risk.std()), "c": cindex(d, risk), "c_age": cindex(d, d.age.values)})
     rng = np.random.default_rng(0)
     idx = rng.permutation(len(d)); gains, ev = 0.0, 0.0
     r_all = torch.tensor(risk, dtype=torch.float32)
@@ -306,8 +316,7 @@ def train_one(seed, tr, pred_rows, role, checks, root, c, args, dev, ckpt, tag, 
         net.train(); t0 = time.time(); tot, n_ev, null = 0.0, 0.0, 0.0
         for x, e, t, _ in dl:
             x, e, t = x.to(dev, non_blocking=True), e.to(dev), t.to(dev)
-            with torch.autocast(dev.type, dtype=torch.float16, enabled=dev.type == "cuda"):
-                risk = net(x).float().squeeze(-1)
+            risk = forward_risk(net, x, dev)
             loss = cox_loss(risk, e, t)
             null += float(cox_loss(torch.zeros_like(risk), e, t))
             opt.zero_grad(set_to_none=True)
