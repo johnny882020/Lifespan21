@@ -56,7 +56,7 @@ except ImportError:
 import torch
 print("python", sys.version.split()[0], "torch", torch.__version__, "timm", timm.__version__, flush=True)
 WEIGHTS = find("/kaggle/input/**/efficientnet_b3.ra2_in1k.safetensors")
-CROP = os.path.dirname(find("/kaggle/input/**/wiki_crop/00"))   # folder that holds wiki_crop/
+CROP = os.path.dirname(os.path.dirname(find("/kaggle/input/**/wiki_crop/00")))   # folder that holds wiki_crop/
 
 # results of earlier runs attached as inputs: copy them in, their seeds are then skipped
 for f in glob.glob("/kaggle/input/**/out/*", recursive=True):

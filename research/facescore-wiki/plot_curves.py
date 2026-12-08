@@ -1,0 +1,75 @@
+"""Plot pilot learning curves and apply the pre-registered over/under-fitting rules (PLAN.md, Amendment 1/1b).
+
+  python plot_curves.py curves_pilot_*.csv out.png
+"""
+import sys, json
+import numpy as np, pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+src, out = sys.argv[1], sys.argv[2]
+d = pd.read_csv(src)
+e = d.epoch.values
+INK, MUTED, GRID = "#1f2328", "#6e7781", "#e6e8eb"
+C1, C2, C3 = "#2f6fbf", "#d9822b", "#3a9a5b"
+plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": INK,
+                     "xtick.color": MUTED, "ytick.color": MUTED, "axes.spines.top": False,
+                     "axes.spines.right": False})
+fig, ax = plt.subplots(2, 2, figsize=(12, 7.5), dpi=150)
+
+# 1. face hazard ratio per SD on the check set, adjusted for age and sex (the over-fitting metric)
+a = ax[0, 0]
+lh, se = d.check_log_hr_sd.values, d.check_log_hr_sd_se.values
+ma = pd.Series(lh).rolling(3, min_periods=3).mean().values
+a.fill_between(e, np.exp(lh - 1.96 * se), np.exp(lh + 1.96 * se), color=C1, alpha=0.15, lw=0, label="95% CI")
+a.plot(e, np.exp(lh), color=C1, lw=1.2, alpha=0.6, label="per epoch")
+a.plot(e, np.exp(ma), color=C1, lw=2.2, label="3-epoch moving average")
+a.axhline(1, color=MUTED, lw=0.8, ls="--")
+a.set_title("Check years 2010-11: face hazard ratio per SD\n(adjusted for age and sex)", loc="left", color=INK)
+a.set_xlabel("epoch"); a.legend(frameon=False, fontsize=8, loc="best")
+
+# 2. C-index on the check set
+a = ax[0, 1]
+a.plot(e, d.check_c, color=C1, lw=2, label="face only")
+a.plot(e, d.check_c_age_face, color=C3, lw=2, label="age + sex + face")
+a.axhline(d.check_c_age.iloc[0], color=C2, lw=2, ls="--", label=f"age only ({d.check_c_age.iloc[0]:.3f})")
+a.set_title("Check years 2010-11: C-index", loc="left", color=INK)
+a.set_xlabel("epoch"); a.legend(frameon=False, fontsize=8, loc="best")
+
+# 3. log-likelihood gain per event over a null model (same scale for all three)
+a = ax[1, 0]
+a.plot(e, d.train_gain, color=MUTED, lw=1.5, label="training batches (augmented, in-sample)")
+a.plot(e, d.trainsample_gain, color=C2, lw=2, label="training sample (in-sample)")
+a.plot(e, d.check_gain, color=C1, lw=2, label="check years (held out)")
+a.axhline(0, color=MUTED, lw=0.8, ls="--")
+a.set_title("Log-likelihood gain per death over a no-information model\n(gap between in-sample and held-out = over-fitting)", loc="left", color=INK)
+a.set_xlabel("epoch"); a.legend(frameon=False, fontsize=8, loc="best")
+
+# 4. pre-registered rules
+a = ax[1, 1]; a.axis("off")
+last = len(d) - 1
+lines = []
+if np.isfinite(ma).any() and last >= 2:
+    peak = np.nanmax(ma); peak_ep = int(e[np.nanargmax(ma)])
+    drop = (peak - ma[last]) / se[last]
+    over = drop >= 2
+    lines += [f"Over-fitting rule: moving average at epoch {int(e[last])} is {drop:.1f} SE below its peak",
+              f"(peak at epoch {peak_ep}). Threshold 2 SE → {'TRIGGERED: epoch 20 becomes co-primary' if over else 'not triggered'}"]
+z = d.check_hr_sd_z.iloc[last]
+lines += ["", f"Under-fitting rule: face HR per SD z = {z:.1f} at epoch {int(e[last])}",
+          f"Threshold z ≥ 2 → {'signal present' if z >= 2 else 'UNDER-FITTING / no signal'}"]
+lines += ["", f"Epochs logged: {len(d)};  seconds per epoch: median {int(d.seconds.median())}",
+          f"Check HR per SD at epoch {int(e[last])}: {np.exp(lh[last]):.2f} "
+          f"(95% CI {np.exp(lh[last]-1.96*se[last]):.2f}-{np.exp(lh[last]+1.96*se[last]):.2f})",
+          f"Check C: face {d.check_c.iloc[last]:.3f}, age {d.check_c_age.iloc[last]:.3f}, "
+          f"age+sex+face {d.check_c_age_face.iloc[last]:.3f}"]
+a.text(0, 1, "\n".join(lines), va="top", ha="left", fontsize=9.5, color=INK, family="DejaVu Sans")
+a.set_title("Pre-registered decision rules", loc="left", color=INK)
+for x in ax.flat:
+    x.grid(axis="y", color=GRID, lw=0.6)
+fig.suptitle("FaceScore on Wiki: pilot learning curves (train ≤ 2009, check 2010-2011; test years untouched)",
+             x=0.01, ha="left", color=INK, fontsize=12)
+fig.tight_layout()
+fig.savefig(out)
+print(json.dumps({"epochs": len(d), "out": out}))
