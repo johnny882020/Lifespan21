@@ -187,9 +187,12 @@ training code before the pilot. It found 2 blockers, 9 major and 6 minor finding
   over age, not as the raw training C.
 
 **Decision rules for the pilot (replace section 4's)**
-* Over-fitting: the check-set gain of face over age (3-epoch moving average) falls by at least 2 standard
-  errors from its peak by epoch 40 → epoch 20 becomes a co-primary result, declared before the test.
-* Under-fitting: at epoch 40 the check-set face hazard ratio per SD is not above 1 (z < 2) → report it;
+* Over-fitting (exact metric, fixed before the pilot): on the check set (2010-2011 photos), the log hazard
+  ratio per SD of face score in a Cox model with age, age² and sex (`check_log_hr_sd`, its standard
+  error `check_log_hr_sd_se`). Let M(e) be its 3-epoch moving average. If M(40) is at least
+  2 × SE(40) below max over e of M(e) → epoch 20 becomes a co-primary result, declared before the test.
+  Training-set metrics (`trainsample_*`, `train_gain`) are in-sample and descriptive only.
+* Under-fitting: at epoch 40 the check-set face hazard ratio per SD is not above 1 (`check_hr_sd_z` < 2) → report it;
   no tuning on the test years.
 
 **Controls (relabelled)**
@@ -211,3 +214,9 @@ open the test years until every planned model is present and the settings hash i
 **Fidelity gaps to disclose**: the paper's own photos had the background masked to an oval, while Wiki
 crops keep the background. People are matched to Wikidata by name + birth date instead of page id.
 Runs are seeded but not bit-for-bit reproducible.
+
+### Amendment 1b (8 Dec 2026, after the reviewer's re-check; still before any real GPU run)
+Reviewer verdict on the fixes: go for the pilot. Also changed: the over-fitting metric is defined exactly
+(above). The run hash now also covers the training script, the weights file and the pre-resize size.
+Kaggle checkpoints are saved as kernel output, so a seed cut off by the 12-hour limit resumes in the
+next run. The training gain over a null model is logged on the same scale as the check-set gain.

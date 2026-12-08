@@ -62,6 +62,9 @@ CROP = os.path.dirname(find("/kaggle/input/**/wiki_crop/00"))   # folder that ho
 for f in glob.glob("/kaggle/input/**/out/*", recursive=True):
     if os.path.basename(f).startswith(("pred_", "curves_", "run_")):
         shutil.copy(f, OUT)
+for f in glob.glob("/kaggle/input/**/ckpt*/ckpt_*.pt", recursive=True):   # unfinished seeds resume here
+    d = os.path.join("/kaggle/working", os.path.basename(os.path.dirname(f))); os.makedirs(d, exist_ok=True)
+    shutil.copy(f, d)
 print("already finished:", sorted(os.listdir(OUT)), flush=True)
 
 # check every image against our checksums, then shrink them once, before the GPU processes start
@@ -82,7 +85,7 @@ def run(gpu, seeds):
     cmd = [sys.executable, f"{{TMP}}/train_facescore.py", "--csv", f"{{TMP}}/wiki_split.csv", "--stage", STAGE,
            "--seeds", ",".join(map(str, seeds)), "--data-dir", CROP, "--preresize", "340",
            "--work-dir", f"{{TMP}}/work", "--weights", WEIGHTS,
-           "--out-dir", OUT, "--ckpt-dir", f"{{TMP}}/ckpt{{gpu}}", "--workers", "2"] + EXTRA
+           "--out-dir", OUT, "--ckpt-dir", f"/kaggle/working/ckpt{{gpu}}", "--workers", "2"] + EXTRA
     with open(f"{{OUT}}/log_{{STAGE}}_gpu{{gpu}}.txt", "a") as log:
         p = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         for line in p.stdout:

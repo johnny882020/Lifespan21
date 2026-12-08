@@ -261,6 +261,7 @@ def monitor(d, risk):
         out["c_age_face"] = cindex(d, lp)
         out["hr_sd"] = float(np.exp(b[-1]))
         out["hr_sd_z"] = float(b[-1] / se[-1])
+        out["log_hr_sd"] = float(b[-1]); out["log_hr_sd_se"] = float(se[-1])
     except Exception as ex:
         out["cox_error"] = type(ex).__name__
     return out
@@ -302,16 +303,19 @@ def train_one(seed, tr, pred_rows, role, checks, root, c, args, dev, ckpt, tag, 
         print(f"{tag}: resumed after epoch {start}", flush=True)
     save_at = {e for e in SAVE_EPOCHS if e < c["epochs"]} | {c["epochs"]}
     for ep in range(start, c["epochs"]):
-        net.train(); t0 = time.time(); tot, n_ev = 0.0, 0.0
+        net.train(); t0 = time.time(); tot, n_ev, null = 0.0, 0.0, 0.0
         for x, e, t, _ in dl:
             x, e, t = x.to(dev, non_blocking=True), e.to(dev), t.to(dev)
             with torch.autocast(dev.type, dtype=torch.float16, enabled=dev.type == "cuda"):
                 risk = net(x).float().squeeze(-1)
             loss = cox_loss(risk, e, t)
+            null += float(cox_loss(torch.zeros_like(risk), e, t))
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward(); scaler.step(opt); scaler.update(); sched.step()
             tot += loss.item(); n_ev += float(e.sum())
-        row = {"epoch": ep + 1, "train_loss_per_event": tot / max(n_ev, 1.0), "seconds": round(time.time() - t0)}
+        row = {"epoch": ep + 1, "train_loss_per_event": tot / max(n_ev, 1.0),
+               "train_gain": (null - tot) / max(n_ev, 1.0),  # gain over null, augmented batches in train mode
+               "seconds": round(time.time() - t0)}
         for name, d in checks.items():
             for k, v in monitor(d, predict(net, root, d, c, args, dev)).items():
                 row[f"{name}_{k}"] = v
@@ -381,7 +385,10 @@ def main():
     if args.limit:
         df = df.sample(args.limit, random_state=0).sort_index()
     data_hash = sha(df.to_csv(index=False))
-    run_hash = sha(json.dumps({"data": data_hash, "cfg": c, "backbone": BACKBONE, "limit": args.limit}, sort_keys=True))
+    code_hash = sha(Path(__file__).read_bytes())
+    w_hash = sha(Path(args.weights).read_bytes()) if args.weights else "hub"
+    run_hash = sha(json.dumps({"data": data_hash, "cfg": c, "backbone": BACKBONE, "limit": args.limit,
+                               "code": code_hash, "weights": w_hash, "preresize": args.preresize}, sort_keys=True))
     prefix = "smoke_" if (args.limit or args.epochs or args.bs) else ""
     print(f"device {gpu} | stage {args.stage} | mode {args.mode} | {len(df)} rows | data {data_hash} run {run_hash} | {c}", flush=True)
     root = ensure_images(args.data_dir)
