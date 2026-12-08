@@ -36,6 +36,9 @@ TMP, OUT = "/tmp/fs", "/kaggle/working/out"
 os.makedirs(TMP, exist_ok=True); os.makedirs(OUT, exist_ok=True)
 open(f"{{TMP}}/train_facescore.py", "wb").write(gzip.decompress(base64.b64decode(SCRIPT_B64)))
 open(f"{{TMP}}/wiki_split.csv", "wb").write(gzip.decompress(base64.b64decode(CSV_B64)))
+if not shutil.which("nvidia-smi"):
+    sys.exit("NO GPU in this session: Kaggle gives GPUs (and internet) only to phone-verified accounts "
+             "(kaggle.com/settings -> Phone verification)")
 subprocess.run(["nvidia-smi"])
 
 # no internet on this account's Kaggle sessions: everything comes from attached datasets
