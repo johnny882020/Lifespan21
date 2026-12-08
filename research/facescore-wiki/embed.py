@@ -12,6 +12,8 @@ df = pd.read_csv(csv)
 kw = {"img_size": int(sys.argv[5])} if len(sys.argv) > 5 else {}
 model = timm.create_model(name, pretrained=True, num_classes=0, **kw).eval()
 cfg = timm.data.resolve_data_config({}, model=model)
+if kw:
+    cfg["input_size"] = (3, kw["img_size"], kw["img_size"])
 tf = timm.data.create_transform(**cfg)
 print(name, cfg["input_size"], len(df), flush=True)
 
@@ -34,4 +36,5 @@ with torch.inference_mode():
             done = (k + 1) * 64
             print(f"{done}/{len(df)} {done / (time.time() - t0):.1f} img/s", flush=True)
 np.save(out, np.concatenate(feats).astype(np.float32))
+Path(out + ".paths.txt").write_text("\n".join(df.path))  # row order of the embeddings
 print("saved", out, time.time() - t0, "s", flush=True)
