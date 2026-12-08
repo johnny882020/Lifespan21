@@ -243,6 +243,13 @@ def cox_fit(X, time_, event, iters=50, ridge=1e-4):
     return b, se, X @ b
 
 
+def normal_scores(x):
+    """Blom-type normal scores of the ranks (ties get their average rank)"""
+    r = pd.Series(x).rank(method="average").values
+    p = (r - 0.375) / (len(x) + 0.25)
+    return (np.sqrt(2) * torch.special.erfinv(torch.tensor(2 * p - 1, dtype=torch.float64))).numpy()
+
+
 def monitor(d, risk):
     """size-independent pilot metrics on a scored set:
     gain = mean partial log-likelihood gain per event over a null model (risk 0), in random batches of 32;
@@ -252,7 +259,12 @@ def monitor(d, risk):
     out = {"n_nonfinite": int((~ok).sum())}
     if not ok.all():  # metrics on finite scores only; the count is logged and flagged by the watcher
         d, risk = d[ok], risk[ok]
-    out.update({"risk_sd": float(risk.std()), "c": cindex(d, risk), "c_age": cindex(d, d.age.values)})
+    sd = float(risk.std()); med = float(np.median(risk))
+    out.update({"risk_sd": sd, "risk_max_abs": float(np.abs(risk).max()),
+                "risk_p01": float(np.percentile(risk, 1)), "risk_p99": float(np.percentile(risk, 99)),
+                # pre-declared switch: the rules use the rank-based HR when this exceeds 10
+                "risk_max_dev_sd": float(np.abs(risk - med).max() / (sd + 1e-12)),
+                "c": cindex(d, risk), "c_age": cindex(d, d.age.values)})
     rng = np.random.default_rng(0)
     idx = rng.permutation(len(d)); gains, ev = 0.0, 0.0
     r_all = torch.tensor(risk, dtype=torch.float32)
@@ -272,6 +284,11 @@ def monitor(d, risk):
         out["hr_sd"] = float(np.exp(b[-1]))
         out["hr_sd_z"] = float(b[-1] / se[-1])
         out["log_hr_sd"] = float(b[-1]); out["log_hr_sd_se"] = float(se[-1])
+        # rank-based twin: face score replaced by its normal scores, immune to a few extreme outputs
+        X[:, -1] = normal_scores(risk)
+        b, se, _ = cox_fit(X, d.duration_days.values.astype(float), d.event.values)
+        out["log_hr_sd_rank"] = float(b[-1]); out["log_hr_sd_rank_se"] = float(se[-1])
+        out["hr_sd_rank_z"] = float(b[-1] / se[-1])
     except Exception as ex:
         out["cox_error"] = type(ex).__name__
     return out
@@ -313,17 +330,21 @@ def train_one(seed, tr, pred_rows, role, checks, root, c, args, dev, ckpt, tag, 
         print(f"{tag}: resumed after epoch {start}", flush=True)
     save_at = {e for e in SAVE_EPOCHS if e < c["epochs"]} | {c["epochs"]}
     for ep in range(start, c["epochs"]):
-        net.train(); t0 = time.time(); tot, n_ev, null = 0.0, 0.0, 0.0
+        net.train(); t0 = time.time(); tot, n_ev, null, bad_steps = 0.0, 0.0, 0.0, 0
         for x, e, t, _ in dl:
             x, e, t = x.to(dev, non_blocking=True), e.to(dev), t.to(dev)
             risk = forward_risk(net, x, dev)
             loss = cox_loss(risk, e, t)
-            null += float(cox_loss(torch.zeros_like(risk), e, t))
+            ok = bool(torch.isfinite(loss).item()); bad_steps += int(not ok)
+            if ok:  # GradScaler skips the update of a non-finite step; keep it out of the totals too
+                null += float(cox_loss(torch.zeros_like(risk), e, t))
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward(); scaler.step(opt); scaler.update(); sched.step()
-            tot += loss.item(); n_ev += float(e.sum())
+            if ok:
+                tot += loss.item(); n_ev += float(e.sum())
         row = {"epoch": ep + 1, "train_loss_per_event": tot / max(n_ev, 1.0),
                "train_gain": (null - tot) / max(n_ev, 1.0),  # gain over null, augmented batches in train mode
+               "nonfinite_loss_steps": bad_steps, "grad_scale": float(scaler.get_scale()) if scaler.is_enabled() else 1.0,
                "seconds": round(time.time() - t0)}
         for name, d in checks.items():
             for k, v in monitor(d, predict(net, root, d, c, args, dev)).items():

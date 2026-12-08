@@ -227,3 +227,22 @@ reports "not evaluable" for missing or non-finite values. The Kaggle runner stop
 so the session's output (with checkpoints) is saved. Sensitivity analyses also exclude ages over 95 at the
 photo (11 people up to age 121, likely misdated). The frozen EfficientNet baseline lacks 38 people (8 in test)
 who were outside the first dataset's age range; it is re-embedded or reported with its own n.
+
+### Amendment 1d (9 Dec 2026, after pilot v1 epoch 1; before any curve is read)
+Pilot v1 (run daebaecfdb) is superseded and its outputs are never used or resumed: at epoch 1, seed 0's
+check-set risk scores overflowed half precision (16-bit floats), giving NaN gain and Cox estimates. Changes (reviewer: pass with notes):
+* Scoring runs in full 32-bit precision. In training only the backbone runs in 16-bit mixed precision; the output head (pooling,
+  dropout, linear) runs in 32-bit. Fidelity gap: the authors trained in 32-bit throughout.
+* Each epoch logs, per scored set: the number of non-finite scores (dropped before metrics), the
+  risk SD, max |risk|, 1st/99th percentiles and the largest distance from the median in SDs. Training
+  logs the number of non-finite loss steps and the GradScaler's loss scale.
+* A rank-based twin of the over-fitting metric is logged: the age- and sex-adjusted log HR per SD of the
+  normal scores of the face risk. **Pre-declared switch**: if any epoch has a check-set score more than
+  10 SD from the median, both pilot rules use the rank-based version instead of the raw one.
+* If any check score was non-finite at any epoch, both rules are reported as not evaluable.
+* The scale-dependent gain over a null model is descriptive only. A negative held-out gain means an
+  over-confident scale, not poor ranking. It never triggers the under-fitting rule, which stays z < 2.
+* Ensemble: the primary stays the paper's plain mean of raw outputs. Sensitivity: the mean of per-model
+  z-scored outputs, and the mean rank.
+* If seed 0 again shows outliers or skipped steps while seed 1 is clean, this is reported as
+  seed-specific instability; the recipe is not tuned.
