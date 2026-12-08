@@ -12,7 +12,9 @@ from PIL import Image
 
 ROOT = Path(sys.argv[1])            # .../data_wiki/wiki_crop
 OUT = Path(sys.argv[2])             # .../work
-CENSOR = dt.date(2026, 11, 1)       # Wikidata deaths are recorded up to about now
+CENSOR = dt.date(2025, 1, 1)        # the paper's censoring date for the Wiki cohort
+CUTOFF_YEAR = 2011                  # train = photos taken up to this year, test = later (paper: split by photo date)
+PILOT_FIT_YEAR = 2009               # pilot only: fit on photos up to this year, check on CUTOFF years after it
 UA = "facescore-replication-research/0.1 (non-commercial research script)"
 SPARQL = "https://query.wikidata.org/sparql"
 
@@ -125,12 +127,19 @@ def main():
 
     df["photo_date"] = df.photo_year.map(lambda y: dt.date(y, 7, 1))
     df["death_date"] = df.death.map(lambda s: dt.date.fromisoformat(s) if s and re.match(r"^\d{4}-\d\d-\d\d$", s) and not s.startswith("0") else None)
-    df["event"] = df.death_date.notna().astype(int)
+    # deaths after the censoring date are not counted, as in the paper
+    df["event"] = (df.death_date.notna() & df.death_date.map(lambda d: d is not None and d < CENSOR)).astype(int)
     end = df.death_date.where(df.event == 1, CENSOR)
     df["duration_days"] = [(e - p).days for e, p in zip(end, df.photo_date)]
     df["age"] = [(p - b).days / 365.25 for p, b in zip(df.photo_date, df.dob)]
     n1 = len(df)
-    df = df[(df.duration_days > 0) & (df.duration_days < 100 * 365.25) & (df.age >= 10) & (df.age <= 100)]
+    # paper: drop photos after death and survival over 100 years. We also drop impossible ages
+    # (photo before birth) and people who would be over 100 at censoring with no recorded death,
+    # whose death is almost certainly missing from Wikidata.
+    age_at_censor = [(CENSOR - b).days / 365.25 for b in df.dob]
+    missing_death = (df.event == 0) & (np.array(age_at_censor) > 100)
+    print(f"  likely missing deaths (alive, over 100 at censoring): {int(missing_death.sum())}", flush=True)
+    df = df[(df.duration_days > 0) & (df.duration_days < 100 * 365.25) & (df.age >= 0) & ~missing_death]
     print(f"survival filters {n1} -> {len(df)}", flush=True)
 
     ok = []
@@ -142,7 +151,11 @@ def main():
             ok.append(False)
     df = df[np.array(ok)]
     print(f"final dataset {len(df)} images, deaths {df.event.sum()}", flush=True)
-    cols = ["path", "qid", "name", "dob", "photo_year", "gender", "age", "event", "duration_days", "face_score"]
+    df["split"] = np.where(df.photo_year <= CUTOFF_YEAR, "train", "test")
+    df["pilot_role"] = np.select([df.photo_year <= PILOT_FIT_YEAR, df.photo_year <= CUTOFF_YEAR], ["fit", "check"], "")
+    for k, g in df.groupby("split"):
+        print(f"  {k}: {len(g)} people, {int(g.event.sum())} deaths, photos {g.photo_year.min()}-{g.photo_year.max()}", flush=True)
+    cols = ["path", "qid", "name", "dob", "photo_year", "gender", "age", "event", "duration_days", "face_score", "split", "pilot_role"]
     df[cols].to_csv(OUT / "wiki_survival.csv", index=False)
 
 
