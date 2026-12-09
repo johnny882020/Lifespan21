@@ -1,0 +1,95 @@
+{
+ "versions": {
+  "python": "3.13.18",
+  "lightgbm": "4.7.0",
+  "sklearn": "1.10.0"
+ },
+ "M1": {
+  "val_auc": 0.9991896540750171,
+  "thr": 0.9861066592144649,
+  "val_sens": 0.9000918695452458,
+  "val_spec": 0.9999426473961918
+ },
+ "M1_LR": {
+  "val_auc": 0.9991785497468108,
+  "thr": 0.9852519015295994,
+  "val_sens": 0.9000918695452458,
+  "val_spec": 1.0
+ },
+ "M1_5": {
+  "val_macro_auc": 0.960159464195365
+ },
+ "M2": {
+  "val_auc": 1.0,
+  "thr": 0.9999871253967285,
+  "val_sens": 0.9021589343132751,
+  "val_spec": 1.0
+ },
+ "M3": {
+  "val_auc": 1.0,
+  "thr": 0.9997606987591048,
+  "val_sens": 0.9003215434083601,
+  "val_spec": 1.0
+ },
+ "C_shuf_val_aucs": [
+  0.4346897487581857,
+  0.5006620972158512,
+  0.5257569107911729,
+  0.5337001476256549,
+  0.31711182640723584,
+  0.4639450300715219,
+  0.5975929768166918,
+  0.45022725277708314,
+  0.5371019513268447,
+  0.5589240967663037,
+  0.5088575195349239,
+  0.48714317696858533,
+  0.621822087480925,
+  0.5628768226773407,
+  0.5543681213099514,
+  0.548701548378041,
+  0.5522455678318756,
+  0.31090154973743206,
+  0.43443626579277844,
+  0.39034911902501523
+ ],
+ "C_shuf_val_auc_mean": 0.4945706908646706,
+ "C_miss_val_auc": 0.5112659403092435,
+ "checks": {
+  "C_shuf_mean_in_range": true,
+  "amendment": "A1",
+  "schema_feats": [
+   "systolic_bp",
+   "diastolic_bp",
+   "heart_rate",
+   "respiratory_rate",
+   "temperature",
+   "spo2",
+   "pain_score",
+   "wbc",
+   "hemoglobin",
+   "platelet_count",
+   "sodium",
+   "potassium",
+   "creatinine",
+   "glucose",
+   "troponin",
+   "bnp",
+   "lactate",
+   "inr",
+   "age",
+   "sex_m",
+   "miss_vitals",
+   "miss_labs"
+  ]
+ },
+ "model_sha256": {
+  "C_miss.joblib": "afcdf32918c29da7b633b242dc42e716eb8ee17d6b0688ee6e64821da2279d2c",
+  "M1.joblib": "b03aa522e92c7f9da17c821409a651905504a1c906b8edebcc5453c82bb707bc",
+  "M1_5.joblib": "00bff4c0507de1cca160511b7814cfb3dc4e421c03fe7fd5a8c8092eff8ac42f",
+  "M1_LR.joblib": "99e9d0ab601a3b5b344b4ce6d401d64e4bfe163d9b2b27d8dae7b8999b49832e",
+  "M1_transport.joblib": "665c149b6ca1fefa7843e58f98f61fb422606367ca718143c544c91bf00c8bb3",
+  "M2.joblib": "0ec42cc8822741a38d911386d135bca8a7a0f9a8618a12bc837b0dbd7d9298d3",
+  "M3.joblib": "6ddd66679a44e470bd6ef4aa779ab084c0c4868c03b67d92e0d095ebbb46a0d7"
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "passed": true,
+ "model_sha256": {
+  "C_miss.joblib": "afcdf32918c29da7b633b242dc42e716eb8ee17d6b0688ee6e64821da2279d2c",
+  "M1.joblib": "b03aa522e92c7f9da17c821409a651905504a1c906b8edebcc5453c82bb707bc",
+  "M1_5.joblib": "00bff4c0507de1cca160511b7814cfb3dc4e421c03fe7fd5a8c8092eff8ac42f",
+  "M1_LR.joblib": "99e9d0ab601a3b5b344b4ce6d401d64e4bfe163d9b2b27d8dae7b8999b49832e",
+  "M1_transport.joblib": "665c149b6ca1fefa7843e58f98f61fb422606367ca718143c544c91bf00c8bb3",
+  "M2.joblib": "0ec42cc8822741a38d911386d135bca8a7a0f9a8618a12bc837b0dbd7d9298d3",
+  "M3.joblib": "6ddd66679a44e470bd6ef4aa779ab084c0c4868c03b67d92e0d095ebbb46a0d7"
+ }
+}
