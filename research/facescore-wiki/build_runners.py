@@ -60,7 +60,7 @@ CROP = os.path.dirname(os.path.dirname(find("/kaggle/input/**/wiki_crop/00")))  
 
 # results of earlier runs attached as inputs: copy them in, their seeds are then skipped
 for f in glob.glob("/kaggle/input/**/out/*", recursive=True):
-    if os.path.basename(f).startswith(("pred_", "curves_", "run_")):
+    if os.path.basename(f).startswith(("pred_", "curves_", "run_", "weights_")):
         shutil.copy(f, OUT)
 for f in glob.glob("/kaggle/input/**/ckpt*/ckpt_*.pt", recursive=True):   # unfinished seeds resume here
     d = os.path.join("/kaggle/working", os.path.basename(os.path.dirname(f))); os.makedirs(d, exist_ok=True)

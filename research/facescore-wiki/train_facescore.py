@@ -31,6 +31,7 @@ Outputs in --out-dir, tagged with a run hash of data + config (a different data 
 reuses an old checkpoint or result):
   pred_<tag>_ep<N>.csv   qid, role, risk          curves_<tag>.csv   per-epoch log
   run_<tag>.json         config, hashes, timings, versions
+  weights_<tag>.pt       final weights (fp16 state_dict), for scoring new image sets (added 2026-12-09)
 """
 import argparse, hashlib, json, math, platform, random, tarfile, time, urllib.request, warnings
 from pathlib import Path
@@ -452,6 +453,10 @@ def main():
         (out_dir / f"run_{tag}.json").write_text(json.dumps(summ, indent=1))
         print("finished", json.dumps(summ), flush=True)
         if ckpt and ckpt.exists():
+            # keep the final weights (fp16 state_dict) for scoring new image sets; drop the optimizer state
+            st = torch.load(ckpt, map_location="cpu", weights_only=False)
+            torch.save({k: v.half() if v.is_floating_point() else v for k, v in st["net"].items()},
+                       out_dir / f"weights_{tag}.pt")
             ckpt.unlink()
         if args.out_repo:
             push_to_hub(args.out_repo, out_dir, tag)
