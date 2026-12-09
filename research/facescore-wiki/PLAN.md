@@ -264,3 +264,19 @@ handling is carried through to the test analysis. Pilot rules and the pilot run 
   recipe is not tuned on it.
 * Skipped training steps: later runs count them exactly (the loss scale drops exactly when a step was
   skipped). For pilot v2, the scale fell from 65,536 to 16 in epoch 1, so at least 12 of ~430 steps were skipped there.
+
+### Pilot outcome (9 Dec 2026, pilot v2, run c12c070bb4; recorded before the final ensemble starts)
+Pilot (single models trained on photos ≤2009, checked on 2010-11; 380 deaths): the face score's hazard
+ratio per SD, adjusted for age and sex (rank-based, as pre-declared), was 1.16 (95% CI 0.99-1.36; z = 1.86)
+for seed 0 and z = 1.90 for seed 1. This is below the pre-registered z ≥ 2, so the under-fitting rule
+triggered. It is reported as a finding and the recipe was not tuned. The over-fitting rule did not trigger
+(3-epoch average at epoch 40 is 1.06 SE below its peak at epoch 13; seed 1: 0.62 SE), so epoch 40 stays
+primary. The models memorised the training data heavily: training-sample C was 0.954 vs 0.80 for age
+alone, while the check-year C was 0.80-0.82 vs 0.865 for age alone. Held-out gain over a null model was
+negative at epoch 40, meaning an over-confident score scale. This is not evidence that no signal exists;
+the pre-specified 10-model ensemble, trained on photos ≤2011, is evaluated on the test years as planned.
+The two pilot seeds share data and check set, so they are not independent evidence.
+Extreme scores were transient: no image had |z| > 20 in the saved epoch 16/20/40 predictions, and at
+epoch 40 every |z| ≤ 4. Pilot runs took 2.63 GPU-hours per model; no non-finite score or loss occurred.
+The final runs' code differs from the pilot's only by an exact count of skipped training steps (new run
+hash). Reviewer: GO.
