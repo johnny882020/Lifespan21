@@ -55,13 +55,48 @@ acute illness itself and not mortality.
   - Neutral faces of non-pain files are used in training as extra negatives. Each is in the same fold as its
     own file.
 
-**External test set: Delaware Pain Database. On hold for data rights (reviewer condition 1).**
-- The OSF node shows no licence, which means default copyright. The images are identifiable faces of real
-  people.
-- Nothing is downloaded until the terms are documented: a terms-of-use statement in the article or on the
-  database page, or written confirmation from the corresponding author for non-commercial research use.
-  The terms are recorded here.
-- Images are never redistributed, and no Delaware face appears in any figure.
+**External test set: Delaware Pain Database. Data rights documented (reviewer condition 1 met, 2026-12-09).**
+- Terms of use, from "DPD 1.0 Read Me.pdf" on OSF 2x8r5, quoted verbatim:
+  1. "Database photographs and all accompanying information may be used free of charge for non-commercial
+     research purposes only."
+  2. "The database materials shall not be redistributed or published without written consent of the
+     Mende-Siedlecki Lab at the University of Delaware."
+  3. "you will not attempt to identify or contact the individuals depicted in the database (including but
+     not limited to use in facial recognition software)".
+  4. "Use of the database materials must be acknowledged in all published work."
+- Per the article, models consented to use in "subsequent experiments, talks, or articles". Only models who
+  consented to online distribution are posted.
+- **What follows for us:**
+  - non-commercial research use only;
+  - images are kept in the private scratch area only, never committed to git, never redistributed, and
+    never shown in figures;
+  - no identification: MTCNN is used for face detection only, and no recognition or identity matching is
+    run;
+  - the database is acknowledged in the report;
+  - the per-model restrictions in the codebook are checked before use, and any model whose restrictions
+    exclude this use is dropped.
+- **Negatives.** The OSF `Stimuli` folder has "Neutral Images" and "Expression Images". Primary negatives
+  are the neutral images of the same models (file names without the `p` suffix). "Neutral Only Images"
+  (targets with only a neutral image) are excluded, so that the pain-versus-neutral contrast stays within
+  identity.
+- **Secondary contrast (pain against other expressions).**
+  - Positive: expression images whose highest mean norming rating is pain.
+  - Negative: expression images whose highest mean rating is another emotion.
+  - The norming columns are fixed from the codebook and tables (metadata only) and recorded before any
+    image is scored.
+- **Fixed from the codebook** (`DelawarePainDatabase_StimulusCharacterization_forOSF.xlsx`, metadata only,
+  2026-12-09):
+  - **H-P1 / H-P2 positives:** every posted expression image (pain-prompted, file name with the `p`
+    suffix), whatever its rating. These are the database's "painful expressions".
+  - **Primary negatives:** the neutral image of each target that also has a posted expression.
+  - **Secondary contrast:** among posted expression images, `Expession_Highest` == "pain" (the original
+    spelling of the column name) against any other value. Rows with "." are excluded.
+  - **Consent:** the column lists refused permissions. The values seen are combinations of "pairing
+    groups", "publication materials" and "website materials". None refuses experimental use: targets who
+    refused it were excluded by the authors and are not posted. All posted targets are therefore usable
+    here. "Publication materials" refusals are honoured automatically, since no Delaware face is ever
+    shown.
+  - **Clusters for the bootstrap:** the target ID (e.g. `OF8` in `DPD_1_OF8_p2c`).
 - The negatives definition is settled from the file list (metadata only) and recorded before the freeze.
 - Mende-Siedlecki et al., Pain Rep 2020;5:e853. Data at OSF 2x8r5, a public node.
 - The OSF node shows no explicit data licence. The article is CC-BY. Use here is non-commercial research
