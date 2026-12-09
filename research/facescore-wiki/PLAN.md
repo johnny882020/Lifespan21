@@ -356,3 +356,102 @@ pre-registered specification: PCA-64, ridge 1, Cox on the components only, fitte
 - 4,945 people were alive at the landmark, with 251 deaths after and 129 before.
 - After the landmark, CLIP gives HR 1.34 (1.05-1.72), the E1-style CLIP 1.32, and the pilot fine-tuned
   ensemble 1.12.
+
+## Amendment 1h: CLIP together with FaceScore (H-COMB) and paper-matched metrics (2026-12-09, before freeze)
+
+**Why.** The question is now whether CLIP and FaceScore *together* predict mortality better than FaceScore
+alone, i.e. whether a frozen text-supervised image model adds information to the paper's recipe. The
+medRxiv preprint (Heckenbach et al., 2026) also reports metrics we do not yet compute. This amendment
+follows the reviewer's conditions on draft 1h (PASS-WITH-CONDITIONS, 2026-12-09); final 1h: reviewer PASS, 2026-12-09.
+
+**Unchanged.** The primary endpoint, H-CLIP, the pre-registered baselines, the 2016 landmark and the set-C
+analyses stay exactly as before.
+
+**Families.** Three separate confirmatory families, each two-sided α = 0.05, with no correction across them:
+1. the primary endpoint;
+2. H-CLIP;
+3. H-COMB.
+
+H-CLIP and H-COMB use the same population and the same CLIP score, so their results are positively
+dependent. Two positives are not independent confirmations.
+
+Everything else in 1g and 1h is descriptive. Every metric is fixed now. No alternative version is chosen
+after the test.
+
+**H-COMB (confirmatory, its own family).**
+- **Population:** the H-CLIP landmark population. That is test-year people (photos 2012-15) still alive on
+  2016-01-01, followed to 2025-01-01, with time and age re-based to the landmark.
+- **Scores.** Both are rank-normal transformed within the population, then z-scored:
+  - FS is the primary ensemble score (rank-normal mean of seeds 0-9, epoch 40);
+  - CLIP is the pre-registered frozen-CLIP baseline score.
+  - H-CLIP itself stays as frozen.
+- **Test.** A Cox model with age spline, sex, sex missing and FS, against the same model plus CLIP, compared
+  by a likelihood-ratio test (1 df). This is the nested form of "FS and CLIP together beat FS alone": any
+  fixed-weight combination of FS and CLIP spans the same space as FS plus CLIP.
+- **Reading.**
+  - Positive means CLIP adds mortality information beyond age, sex and FaceScore.
+  - A null result means inconclusive. It does not mean "no added value": no equivalence margin was set.
+  - A positive result alone does not show that CLIP is better than FS.
+  - "CLIP outperforms FS" may be stated only if H-COMB is positive **and** the pre-declared paired-bootstrap
+    95% CI of log HR(CLIP) − log HR(FS) excludes 0. Each HR is adjusted for age and sex separately, with
+    500 resamples.
+- **Effect sizes, with no extra test:**
+  - HR per SD of each score, adjusted for age and sex;
+  - mutually adjusted HRs;
+  - the equal-weight score COMB = z(FS_rn + CLIP_rn), with its HR and ΔC against FS. ΔC uses Uno's C
+    truncated at 9 years, with the Cox combination fitted by repeated 5-fold CV inside the population,
+    as in the primary effect size;
+  - the weights from that CV fit.
+- **Power (planned, recorded before the test; scripts in `explore/power/`).**
+  - **Data:** the pilot check-year landmark set (photos 2010-11, which are training years: n = 4,945,
+    251 deaths).
+  - **Estimates from it:**
+    - corr(CLIP, pilot FS) = 0.665;
+    - HR adjusted for age and sex: CLIP 1.40, FS 1.14;
+    - mutually adjusted HR: CLIP 1.36, FS 1.06.
+  - **Method:** outcomes simulated from a Cox model on resampled check-year score pairs (100 replicates),
+    with n = 10,250 and 255 or 300 events.
+  - **Expected events:** 386 test deaths in total, known from the dataset build log. No outcome-by-score
+    information from the test was used.
+  - **Results (power of the H-COMB LR test):**
+
+    | Conditional HR of CLIP (FS 1.05-1.06) | Power, 255 events | Power, 300 events |
+    |---|---|---|
+    | 1.36 | 0.26 | 0.35 |
+    | 1.20 | 0.17 | 0.15 |
+    | 1.15 | 0.08 | 0.10 |
+    | 1.50 | 0.61 | 0.68 |
+
+  - Monte Carlo SE is about ±0.045. Taken at face value, the check-year mutual-adjustment result
+    (z ≈ 1.97 on 251 deaths) implies power near 0.5.
+  - **Stated range: power about 0.25-0.5. H-COMB is under-powered, and this is stated before the test.** The 1.36 estimate also comes from the
+    years that prompted the hypothesis, so it may be inflated. The pilot FS (2 seeds, trained ≤2009)
+    understates the final ensemble.
+
+**Paper-matched metrics (descriptive, every model and COMB).**
+- **Age-residual score:**
+  - the residual of a linear regression of the score on age, fitted on the evaluation population itself;
+  - this is label-free, so it leaks nothing, and it avoids FS's in-sample training-year scores;
+  - an age-spline version is reported as a check;
+  - Kaplan-Meier curves and median survival by quartile.
+- **Top-decile odds ratio:**
+  - the top decile against the lower 90% of the age-residual score;
+  - death within 1 and 3 years of time zero;
+  - unadjusted logistic model, as in the preprint;
+  - population: the full test set, with time zero at 1 Jan of photo_year + 1;
+  - administrative follow-up is at least 9 years, so nobody is censored before the horizon and the OR is
+    exact;
+  - the 1-year horizon has few deaths and is flagged as unreliable.
+- **AUC by age band** (40-54, 55-69, 70-79, 80+):
+  - at 1 and 3 years, in the full test set;
+  - cumulative/dynamic AUC with IPCW, with the naive fixed-horizon AUC as in the preprint next to it;
+  - bands with fewer than 20 events are flagged.
+
+**Resize (recorded).** The paper text says the segmented face is resized proportionally to 299 px. The
+authors' code square-resizes (`transforms.Resize((size, size))`). Their segmented crops were already fitted
+proportionally, so the code's square resize changed nothing for them. We match the code (square resize of
+`wiki_crop`). This is a paper-text vs code difference, noted in the report.
+
+**Out of scope.** The preprint's signal is short-term (3-30 days) in acutely ill emergency-department
+patients. Wiki photos show well people and carry year-only dates. Nothing here is evidence for
+emergency-department use. The acute-distress study is a separate plan: `PAIN_PLAN.md`.
