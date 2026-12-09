@@ -335,13 +335,13 @@ may learn the generator's way of drawing pain rather than pain itself.
 Reviewer verdict: PASS on B1.1–B1.5 (2026-12-09).
 
 **B1.6 Source of FaceScore weights for Study B (logged diff, 2026-12-09).**
-- The training script deleted each finished seed's checkpoint, which was the only copy of its weights. So
-  the main study's 10 final models keep only their predictions on Wiki, and cannot score new images.
-- The script now saves `weights_<tag>.pt` (commit 1672374). The final session that was already running (s2)
-  uses the old script. Kaggle's API offers no way to cancel it without its session ID.
-- Study B's FS therefore uses separately trained models:
-  - same recipe, data and config as the final stage;
-  - new seeds (10-13), trained once the GPU quota allows (resets 2026-12-12);
-  - weights kept, as an ensemble of the 4 models with rank-normal scores.
-- These are equally valid draws of "our FS replication". The change is decided before any Delaware
-  image is seen.
+- The training script deleted each finished seed's checkpoint, which was the only copy of its weights.
+  Seeds 0-2 and 5-7 of the final stage keep only their predictions on Wiki, and cannot score new images.
+- The script now saves `weights_<tag>.pt`. The new block is excluded from the code hash: with it stripped,
+  the script is byte-identical to the previous one. So the run hash, and the resume from checkpoint, are
+  unchanged.
+- At the user's request, the queued session s2 was deleted. It was relaunched as s3 with the fixed
+  script. Seeds 3 and 8 resume from checkpoint, then seeds 4 and 9 train.
+- Study B's FS is therefore the rank-normal ensemble of final seeds 3, 4, 8 and 9. These are 4 of the 10
+  main models, identical in training and selected only because their weights exist. The choice is made
+  before any Delaware image is seen.
