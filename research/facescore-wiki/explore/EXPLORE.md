@@ -114,3 +114,41 @@ These rules replace the sections above wherever the two disagree.
   estimate of about 1,200, because of the censoring.
 - The Cox fitter for this exploration adds two things to the evaluation fitter: a separate ridge penalty
   per coefficient, and strata. It was checked against the evaluation fitter before use.
+
+---------------------------------------------------------------------------------------------------
+## E1c: robustness checks required by the reviewer after E1 (written before running them)
+
+E1 found a CLIP out-of-fold score with HR 1.58 per SD, keeping a 0.95 share after adjustment for set C.
+The reviewer rated this valid as an exploratory computation, but listed five possible artefacts. The
+label "not explained by measured confounders" is withheld until these checks are done.
+Primary set throughout; the E1 CLIP score is recomputed exactly (same folds and seeds).
+
+1. **Post-death image selection.** The images were harvested around 2015 (wiki.mat is dated
+   2016-01-16). For people who had already died, editors could have chosen the infobox photo knowing
+   about the death.
+   - (a) Pre-harvest: follow-up censored at 2016-01-01 (594 deaths).
+   - (b) Post-harvest landmark: people alive on 2016-01-01, followed to 2025-01-01 (11,453 people,
+     712 deaths). Age is taken at the landmark.
+   - (b) is analysed with the E1 score and with a score refitted out of fold inside the landmark set
+     only, so the score model never sees a death from before the harvest. DINOv2 is done the same way
+     for comparison.
+   - **Rule:** the signal is an artefact of image selection if the post-harvest 95% CI includes 1, or
+     the post-harvest log HR is less than half the pre-harvest log HR. It is robust to it if the lower
+     CI is above 1 and the post-harvest log HR is at least half the pre-harvest log HR.
+2. **Leftover age.** The second stage is refitted with a 7-knot age spline, age × sex, and a 4-knot
+   spline of CLIP-predicted age (out of fold, from E1 D). Each is shown with and without set C.
+3. **Misrecorded age.**
+   - Exclude people CLIP judges more than 10 years older than their recorded age (gap > +10).
+   - Exclude birth dates of 01-01 (44 people), as a stand-in for dates known only to the year.
+4. **Coarse confounders.**
+   - Within-occupation HRs for athletes, actors, musicians and politicians.
+   - Adjustment for CLIP-predicted occupation probabilities (out of fold, multinomial). This is a
+     strong-adjustment bound: it over-adjusts, so the result is reported as a range together with E1.
+5. **Face vs context.** CLIP embeddings of oval-masked faces (everything outside the central oval set
+   to grey; examples in mask_examples.png).
+   - Repeat E1 A/B, plus check 1(b), with the masked embedding.
+   - **Rule:** "mainly context" if the masked log HR is less than half the unmasked log HR; "mainly the
+     face" if it is at least half.
+
+Until all five checks are done the wording is the reviewer's: exploratory; image selection after death
+and background context not yet excluded.

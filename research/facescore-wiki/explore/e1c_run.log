@@ -1,0 +1,19 @@
+E1 reproduced: CLIP HR 1.58 (1.44-1.72) z +10.2 [n 12047, d 857]
+[1] emb_clip         pre-harvest HR 1.63 (1.47-1.80) z +9.2 [n 12047, d 594]
+    post (E1 score) HR 1.38 (1.26-1.52) z +6.9 [n 11453, d 712] | post refit HR 1.34 (1.22-1.47) z +6.1 [n 11453, d 712] | post +C HR 1.37 (1.25-1.51) z +6.6 [n 11453, d 712]
+    ratio post/pre logHR 0.67 (refit 0.60) -> robust
+[1] emb_dino         pre-harvest HR 1.15 (1.05-1.25) z +3.2 [n 12047, d 594]
+    post (E1 score) HR 1.15 (1.06-1.24) z +3.4 [n 11453, d 712] | post refit HR 1.12 (1.03-1.22) z +2.7 [n 11453, d 712] | post +C HR 1.13 (1.04-1.23) z +2.8 [n 11453, d 712]
+    ratio post/pre logHR 1.00 (refit 0.82) -> robust
+[1] emb_clip_masked  pre-harvest HR 1.59 (1.43-1.78) z +8.3 [n 12047, d 594]
+    post (E1 score) HR 1.40 (1.27-1.55) z +6.7 [n 11453, d 712] | post refit HR 1.33 (1.22-1.45) z +6.4 [n 11453, d 712] | post +C HR 1.39 (1.26-1.54) z +6.4 [n 11453, d 712]
+    ratio post/pre logHR 0.73 (refit 0.61) -> robust
+[2] +7-knot age, age×sex, apparent-age spline: HR 1.53 (1.39-1.68) z +8.8 [n 12047, d 857] | +C HR 1.48 (1.34-1.64) z +7.9 [n 12047, d 857] | share vs base 0.87
+[3] excl gap>+10 (259 people): HR 1.53 (1.40-1.67) z +9.4 [n 11788, d 833] | +C HR 1.49 (1.36-1.63) z +8.6 [n 11788, d 833] | excl dob 01-01: HR 1.58 (1.45-1.72) z +10.3 [n 12003, d 852]
+[4] within athlete    HR 1.47 (1.22-1.76) z +4.0 [n 4695, d 142]
+[4] within actor      HR 1.60 (1.35-1.89) z +5.5 [n 3768, d 264]
+[4] within musician   HR 1.55 (1.21-2.00) z +3.4 [n 1209, d 112]
+[4] within politician HR 1.12 (0.65-1.93) z +0.4 [n 254, d 38]
+[4] +C + CLIP-predicted occupation log-odds (over-adjusting bound): HR 1.44 (1.29-1.60) z +6.6 [n 12047, d 857] | share 0.80
+[5] masked face: base HR 1.54 (1.40-1.69) z +9.1 [n 12047, d 857] | +C HR 1.49 (1.36-1.64) z +8.3 [n 12047, d 857] | ratio vs unmasked 0.95 | r(scores) 0.77 -> mainly the face
+wrote explore/e1c_results.json
