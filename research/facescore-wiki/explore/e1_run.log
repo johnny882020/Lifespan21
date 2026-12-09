@@ -1,0 +1,29 @@
+PRIMARY 2005-2011: 12047 people, 857 deaths within 10 y {'athlete': 4695, 'actor': 3768, 'musician': 1209, 'writer': 642, 'academic': 419, 'visual_artist': 328, 'other': 258, 'politician': 254, 'military': 232, 'business_law': 141, 'religious': 56, 'missing': 45}
+emb_clip                     base HR 1.58 (1.44-1.72) z +10.2 | +C HR 1.54 (1.41-1.68) z +9.4 | share 0.95 (no sitelinks 0.95)  [7s]
+emb_clip_firststage_C        base HR 1.58 (1.45-1.73) z +10.0 | +C HR 1.57 (1.43-1.72) z +9.5 | share 0.98 (no sitelinks 0.98)  [13s]
+emb_dino                     base HR 1.17 (1.09-1.25) z +4.2 | +C HR 1.12 (1.04-1.21) z +2.9 | share 0.72 (no sitelinks 0.72)  [17s]
+emb_dino_firststage_C        base HR 1.16 (1.07-1.25) z +3.7 | +C HR 1.12 (1.03-1.21) z +2.7 | share 0.76 (no sitelinks 0.76)  [23s]
+emb_effb3_v2                 base HR 1.17 (1.08-1.26) z +4.0 | +C HR 1.14 (1.06-1.23) z +3.3 | share 0.87 (no sitelinks 0.86)  [49s]
+emb_effb3_v2_firststage_C    base HR 1.17 (1.07-1.26) z +3.7 | +C HR 1.15 (1.06-1.25) z +3.3 | share 0.92 (no sitelinks 0.92)  [78s]
+PRIMARY ESTIMAND share retained 0.95 (95% CI 0.89-1.01) -> not explained by the measured confounders
+CLIP -> occupation {'balanced_acc': 0.361721597338615, 'chance': 0.08333333333333333}
+probe sick         biological base HR 1.07 (0.99-1.15) z +1.7 | +C HR 1.07 (0.99-1.15) z +1.6 p_holm 0.66 | r(clip) +0.23
+probe looks_older  biological base HR 1.19 (1.10-1.30) z +4.2 | +C HR 1.19 (1.09-1.30) z +4.0 p_holm 0.0009 | r(clip) +0.22
+probe tired        biological base HR 1.09 (1.01-1.17) z +2.2 | +C HR 1.10 (1.01-1.19) z +2.3 p_holm 0.2 | r(clip) +0.11
+probe smoker       biological base HR 1.10 (1.03-1.18) z +2.7 | +C HR 1.10 (1.02-1.18) z +2.4 p_holm 0.19 | r(clip) +0.08
+probe overweight   biological base HR 1.01 (0.94-1.08) z +0.3 | +C HR 1.01 (0.94-1.08) z +0.2 p_holm 1 | r(clip) -0.01
+probe wrinkled     biological base HR 1.00 (0.92-1.09) z -0.0 | +C HR 1.03 (0.94-1.13) z +0.6 p_holm 1 | r(clip) +0.24
+probe grey_hair    biological base HR 0.99 (0.91-1.08) z -0.1 | +C HR 1.00 (0.92-1.09) z -0.0 p_holm 1 | r(clip) +0.31
+probe pale         biological base HR 1.03 (0.96-1.11) z +0.8 | +C HR 1.07 (0.99-1.17) z +1.7 p_holm 0.66 | r(clip) +0.24
+probe black_white  context    base HR 0.94 (0.87-1.00) z -1.9 | +C HR 0.92 (0.85-0.99) z -2.2 p_holm 0.28 | r(clip) -0.09
+probe studio       context    base HR 0.96 (0.89-1.03) z -1.2 | +C HR 0.93 (0.86-1.01) z -1.8 p_holm 0.61 | r(clip) +0.09
+probe athlete      context    base HR 1.04 (0.93-1.16) z +0.6 | +C HR 1.06 (0.93-1.21) z +0.9 p_holm 1 | r(clip) -0.03
+probe soldier      context    base HR 1.16 (1.07-1.26) z +3.5 | +C HR 1.17 (1.07-1.28) z +3.4 p_holm 0.0076 | r(clip) +0.12
+probe politician   context    base HR 0.85 (0.79-0.90) z -5.2 | +C HR 0.87 (0.81-0.93) z -3.8 p_holm 0.0016 | r(clip) -0.19
+probe smiling      context    base HR 1.00 (0.93-1.08) z -0.1 | +C HR 1.00 (0.93-1.08) z -0.0 p_holm 1 | r(clip) -0.12
+age gap: MAE 3.9 y r 0.95 | base HR 1.15 (1.08-1.23) z +4.5 | +C HR 1.15 (1.08-1.23) z +4.4 | |gap|<=15 (drops 137): base HR 1.18 (1.11-1.26) z +4.9 +C HR 1.19 (1.11-1.27) z +5.1
+SECONDARY 1940-2011 (strata = photo decade): 18916 people, 1632 deaths within 10 y
+emb_clip                     base HR 1.92 (1.78-2.08) z +16.3 | +C HR 1.86 (1.71-2.02) z +14.7 | share 0.95  [315s]
+emb_dino                     base HR 1.33 (1.25-1.42) z +8.8 | +C HR 1.26 (1.18-1.35) z +6.9 | share 0.82  [320s]
+emb_effb3_v2                 base HR 1.22 (1.15-1.29) z +6.6 | +C HR 1.17 (1.10-1.24) z +5.1 | share 0.80  [353s]
+wrote explore/e1_results.json
