@@ -4,7 +4,8 @@ Modes
   dryrun : pilot models, scored on the pilot check years (2010-11). The test years are never read.
            Used to validate the pipeline before the test is opened.
   freeze : record hashes of this script, the data, every prediction file and the settings in
-           <out>/eval_freeze.json. Run after the reviewer has passed the script.
+           <out>/eval_freeze.json. Run after the reviewer has passed the script and after all final
+           and control runs are in. Refuses if eval_freeze.json or TEST_OPENED already exists.
   test   : the one-time test evaluation. Refuses unless eval_freeze.json matches exactly, all 10 final
            models are present and the test has not been opened before. Writes <out>/TEST_OPENED.
 
@@ -327,6 +328,11 @@ def main():
     ap.add_argument("--boot", type=int, default=500); ap.add_argument("--repeats", type=int, default=5)
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    if a.mode == "freeze":
+        if (out / "TEST_OPENED").exists():
+            raise SystemExit("refused: the test has been opened; the freeze cannot be changed")
+        if (out / "eval_freeze.json").exists():
+            raise SystemExit("refused: eval_freeze.json exists and is never overwritten")
     df = pd.read_csv(a.csv)
     flags = pd.read_csv(a.flags)
     df = df.merge(flags, on="qid", how="left", validate="many_to_one")
