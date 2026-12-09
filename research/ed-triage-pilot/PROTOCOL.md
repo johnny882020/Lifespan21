@@ -228,3 +228,17 @@ Hugging Face, doi:10.57967/hf/7825, CC BY 4.0.
 
 ---
 *Freeze line: amendments go below this line, each dated.*
+
+### Amendment A1 (2026-12-09, test set still unopened)
+
+**What happened.** C-shuf was fitted on one shuffled copy of the train labels (seed 0). It gave a val AUC of 0.435,
+outside the pre-set range of 0.45–0.55. Under section 8 the run stopped, and no test label was read.
+
+**Diagnosis.** On val, M1 and M2 reach AUC ≥ 0.999, so the features are almost deterministic for the label. A model
+fitted to shuffled labels is then a random function of highly informative features. Its AUC on real labels can
+therefore fall far from 0.5 in either direction, with a spread much wider than the DeLong standard error, which is
+about 0.005. One shuffle does not test the pipeline.
+
+**Change.** C-shuf is repeated with 20 permutations of the train labels (seeds 0–19), using the identical pipeline.
+The check passes if the **mean** val AUC lies in [0.45, 0.55]. The full distribution and the seed-0 value of 0.435 are
+reported. Nothing else changes: models, features, thresholds and the test lock are as frozen in v2.
