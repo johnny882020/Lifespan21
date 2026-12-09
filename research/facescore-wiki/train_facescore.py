@@ -319,6 +319,11 @@ def train_one(seed, tr, pred_rows, role, checks, root, c, args, dev, ckpt, tag, 
     start, rows = 0, []
     if ckpt and ckpt.exists():
         st = torch.load(ckpt, map_location=dev, weights_only=False)
+# >>> hash-neutral: resume fix only (RNG states must be CPU ByteTensors; map_location moved them to the GPU)
+        st["rng"], st["gen"] = st["rng"].cpu(), st["gen"].cpu()
+        if st.get("cuda_rng") is not None:
+            st["cuda_rng"] = [t.cpu() for t in st["cuda_rng"]]
+# <<< hash-neutral
         if st.get("run_hash") != run_hash:
             raise SystemExit(f"checkpoint {ckpt} belongs to another run ({st.get('run_hash')} != {run_hash}); delete it")
         net.load_state_dict(st["net"]); opt.load_state_dict(st["opt"]); sched.load_state_dict(st["sched"])
