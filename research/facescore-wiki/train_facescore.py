@@ -330,7 +330,7 @@ def train_one(seed, tr, pred_rows, role, checks, root, c, args, dev, ckpt, tag, 
         print(f"{tag}: resumed after epoch {start}", flush=True)
     save_at = {e for e in SAVE_EPOCHS if e < c["epochs"]} | {c["epochs"]}
     for ep in range(start, c["epochs"]):
-        net.train(); t0 = time.time(); tot, n_ev, null, bad_steps = 0.0, 0.0, 0.0, 0
+        net.train(); t0 = time.time(); tot, n_ev, null, bad_steps, skipped = 0.0, 0.0, 0.0, 0, 0
         for x, e, t, _ in dl:
             x, e, t = x.to(dev, non_blocking=True), e.to(dev), t.to(dev)
             risk = forward_risk(net, x, dev)
@@ -339,12 +339,15 @@ def train_one(seed, tr, pred_rows, role, checks, root, c, args, dev, ckpt, tag, 
             if ok:  # GradScaler skips the update of a non-finite step; keep it out of the totals too
                 null += float(cox_loss(torch.zeros_like(risk), e, t))
             opt.zero_grad(set_to_none=True)
+            s0 = scaler.get_scale() if scaler.is_enabled() else 1.0
             scaler.scale(loss).backward(); scaler.step(opt); scaler.update(); sched.step()
+            if scaler.is_enabled() and scaler.get_scale() < s0:
+                skipped += 1  # the scaler lowers its scale exactly when it skipped the step (inf/NaN grads)
             if ok:
                 tot += loss.item(); n_ev += float(e.sum())
         row = {"epoch": ep + 1, "train_loss_per_event": tot / max(n_ev, 1.0),
                "train_gain": (null - tot) / max(n_ev, 1.0),  # gain over null, augmented batches in train mode
-               "nonfinite_loss_steps": bad_steps, "grad_scale": float(scaler.get_scale()) if scaler.is_enabled() else 1.0,
+               "nonfinite_loss_steps": bad_steps, "skipped_steps": skipped, "grad_scale": float(scaler.get_scale()) if scaler.is_enabled() else 1.0,
                "seconds": round(time.time() - t0)}
         for name, d in checks.items():
             for k, v in monitor(d, predict(net, root, d, c, args, dev)).items():

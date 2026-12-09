@@ -246,3 +246,21 @@ check-set risk scores overflowed half precision (16-bit floats), giving NaN gain
   z-scored outputs, and the mean rank.
 * If seed 0 again shows outliers or skipped steps while seed 1 is clean, this is reported as
   seed-specific instability; the recipe is not tuned.
+
+### Amendment 1e (9 Dec 2026, pilot v2 at epoch 10 of 40; before the final ensemble and before any test score exists)
+Both pilot seeds give a few extreme scores (35-71 SD from the median) at most epochs, so the outlier
+handling is carried through to the test analysis. Pilot rules and the pilot run itself are unchanged.
+* **Primary test score**: each of the 10 models' scores is turned into normal scores (rank-based)
+  within the scored set, then averaged. The test HR per SD and ΔC use this score.
+* **Secondary**: the paper's plain mean of raw outputs, reported alongside (closest to the paper).
+  The z-scored mean stays a sensitivity analysis (1d).
+* The final ensemble runs as planned whatever the pilot shows; it is not dropped or changed because of a
+  weak pilot signal.
+* At epoch 40, a flat check signal means the over-fitting rule cannot fire (no peak to fall from). The
+  under-fitting rule then reads "no held-out face signal beyond age". That is a valid outcome.
+  check_gain and check_c_age_face are hit by the outliers and are descriptive only.
+* After the pilot, the images with |z| > 20 in the epoch 16/20/40 prediction files are listed and checked
+  for recurrence and image quality (greyscale, tiny, odd crops). Reported as a data-quality finding; the
+  recipe is not tuned on it.
+* Skipped training steps: later runs count them exactly (the loss scale drops exactly when a step was
+  skipped). For pilot v2, the scale fell from 65,536 to 16 in epoch 1, so at least 12 of ~430 steps were skipped there.
