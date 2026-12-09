@@ -1,0 +1,15 @@
+{
+ "train": {
+  "n": 43663,
+  "sha256_ids": "cb344ef913dcd1f6345dcc224efce9066a35bf3180a396aeffb6c6bc776241be"
+ },
+ "val": {
+  "n": 21790,
+  "sha256_ids": "4c1ab90374ba0f8fd038b2bda6378849d24d09bb64b9dcde992657ac2573ea79"
+ },
+ "test": {
+  "n": 21781,
+  "sha256_ids": "670bfeaa4145ab09e595857f8a83ac46986d1fd3848d54bdbd33df15f5c4d769"
+ },
+ "data_sha256": "94b159291b158728ef789e1ec2aef6b81f1fae19b2bd4970abdc2ab897835e0e"
+}
