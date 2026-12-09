@@ -192,6 +192,8 @@ acute illness itself and not mortality.
   - for Delaware, the CLIP input is the full-SynPAIN CLIP probe's logit.
   - One FS column among 768 CLIP features would get almost no weight under L2, which is why stacking is
     used.
+  - **Superseded by Amendment B1 (below).** The development CV hit the ceiling, so the stacker is
+    degenerate. The H-P2 score is now the equal-weight sum.
 
 The final probes are fitted on all of SynPAIN and then applied to Delaware.
 
@@ -268,3 +270,66 @@ the Kaggle run.
 - Every change after the development CV needs a logged diff and a reason, reviewed at the freeze gate.
 - Pain is neither acute illness nor mortality. Clinical value needs an emergency-department cohort. The
   draft sizing is about 3,500 patients for 80% power at ΔAUC 0.05, with 7% 30-day mortality.
+
+## Amendment B1 (2026-12-09, after the SynPAIN development CV; before any Delaware image is downloaded)
+
+**Development results** (CLIP only; out-of-fold; file-clustered bootstrap CI). Source:
+`explore/pain/dev_cv.py`.
+- CLIP probe:
+  - pain vs neutral: AUC 0.9995 [0.9992, 0.9998]
+  - pain vs neutral, within identity: 0.9991
+  - pain vs non-pain expression: 0.9989
+  - every ethnic, sex and age subgroup: at least 0.9988
+- Position check: original, mirrored and flip-averaged features all give 0.9995.
+- Image-statistics control:
+  - pain vs neutral: 0.859 [0.852, 0.867]
+  - within identity: 0.828
+  - pain vs expression: 0.697 [0.684, 0.710]
+- Zero-shot (descriptive; values are vs neutral / vs expression):
+  - "pain" prompt: 0.78 / 0.71
+  - "distress" prompt: 0.65 / 0.88
+  - "sick" prompt: 0.90 / 0.92
+  - "sick" beating "pain" is a post-hoc observation. Nothing is changed because of it.
+
+**Reading.** CLIP is at ceiling on SynPAIN. Low-level statistics alone reach 0.86, so the synthetic pain renders
+carry signatures of the generator or of low-level image properties.
+- SynPAIN is therefore a development and sanity set only. It cannot inform H-P2, because there is no headroom
+  above 0.999.
+- H-P1 and H-P2 are decided on Delaware only, as planned.
+
+**B1.1 The H-P2 combined score is redefined (reviewer).** With near-separable training data, a stacker fitted
+on SynPAIN is degenerate: CLIP's weight diverges and FaceScore's weight is arbitrary.
+- The pre-declared H-P2 score is CLIP+FS = z(rank-normal CLIP-probe score) + z(rank-normal FS), with equal
+  weights. Both transforms are computed within Delaware and use no labels. This mirrors COMB in PLAN.md
+  Amendment 1h.
+- The stacker's SynPAIN weights are reported as a descriptive note only.
+- The CLIP probe stays frozen as specified (LR C=1 on flip-averaged features, fitted on all of SynPAIN).
+  Nothing is tuned on the development set.
+
+**B1.2 FaceScore development AUCs.** These are recorded before the freeze, as soon as the final 10-model
+ensemble exists. They are descriptive:
+- FS-only, pain vs neutral and pain vs expression;
+- the equal-weight CLIP+FS combination.
+
+**B1.3 Reading a null result on Delaware (pre-declared).** A probe fitted on near-separable synthetic data
+may learn the generator's way of drawing pain rather than pain itself.
+- A negative H-P1 therefore means "no transfer from synthetic training to real faces". It does not mean
+  "CLIP does not encode pain".
+- The zero-shot prompts involve no synthetic training. On Delaware they are reported as a descriptive
+  comparator unaffected by this risk. They stay secondary, and none is promoted.
+
+**B1.4 The identity rule is kept, with a sensitivity analysis.**
+- In CLIP space all portraits are close. The nearest-neighbour cosine between neutral faces has median
+  0.941 (5th percentile 0.881, 95th 0.975), so cosine ≥ 0.95 is not identity-specific.
+- Union-find chained 1,916 merges into 3,353 groups (largest 1,051, 356 and 295 files; 3,227 singletons).
+  111 of these groups span the shipped folds, so the code uses GroupKFold over the merged groups.
+- This is conservative and nothing confirmatory depends on it, so the pre-registered threshold is kept.
+  The shipped folds are added as a sensitivity analysis.
+
+**B1.5 Housekeeping.**
+- The 40 byte-identical Videos duplicates had the same file ID as their originals, and so the same shipped
+  fold. No duplicate pair crossed folds.
+- The demographic differences in MTCNN misses (Black 2.87%, South Asian 2.58%, men 2.31%, against 1.6%
+  overall) are reported as a detection-fairness caveat. The same counts are applied on Delaware.
+
+Reviewer verdict: PASS on B1.1–B1.5 (2026-12-09).
