@@ -21,7 +21,9 @@ from lifelines.statistics import logrank_test
 from sksurv.metrics import concordance_index_ipcw, cumulative_dynamic_auc, brier_score
 from sksurv.util import Surv
 from sklearn.decomposition import PCA
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, StratifiedKFold
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import covars as COV   # Amendment 1g: fixed occupation/region groups
 
 YEAR = 365.25
 TAU = 9 * YEAR                       # Uno's C truncation (shortest test follow-up is about 9 years)
@@ -29,6 +31,7 @@ HORIZONS = [1, 3, 5, 9]              # years; nothing under 1 year
 H5 = 5 * YEAR
 AGE_BANDS = [(0, 40), (40, 60), (60, 200)]
 N_FINAL = 10
+HARVEST = pd.Timestamp("2016-01-01")   # Amendment 1g: IMDB-WIKI images harvested about 2015 (wiki.mat dated 2016-01-16)
 
 
 # ---------------------------------------------------------------- small numerics
@@ -109,6 +112,10 @@ class Evaluator:
         self.base = self.base[:, self.base.std(0) > 0]
         self.y = Surv.from_arrays(self.e.astype(bool), self.t)
         self.seed = seed
+        if "occ" in self.d:   # Amendment 1g set C: occupation, region, log1p(sitelinks), greyscale
+            occ = pd.get_dummies(self.d.occ).drop(columns=["other"], errors="ignore").astype(float).values
+            reg = pd.get_dummies(self.d.region).drop(columns=["north_america"], errors="ignore").astype(float).values
+            self.C = np.column_stack([occ, reg, np.log1p(self.d.sitelinks.values.astype(float)), self.d.greyscale.values.astype(float)])
 
     # primary test: Cox with age spline + sex + face (lifelines, Wald CI, LR test)
     def cox_primary(self, face, idx=None, extra=None):
@@ -230,6 +237,55 @@ class Evaluator:
                 out[name] = self.cox_primary(face, np.flatnonzero(m))
         return out
 
+    # ---------------- Amendment 1g ----------------
+    def _hr(self, face, t, e, age, idx, extra=None):
+        """HR per SD of face with an age spline (knots from these rows) + sex + sex missing (+ extra), Wald + LR"""
+        a = age[idx]; sex = self.d.gender.values.astype(float)[idx]
+        B = np.column_stack([rcs(a, np.percentile(a, [5, 35, 65, 95])), np.nan_to_num(sex, nan=0.5), np.isnan(sex).astype(float)])
+        if extra is not None:
+            B = np.column_stack([B, extra[idx]])
+        B = B[:, B.std(0) > 1e-8]; B = (B - B.mean(0)) / B.std(0)
+        z = zscore(face[idx]); tt, ee = t[idx], e[idx]
+        _, _, ll0 = cox_fit(B, tt, ee, ridge=0.0, full=True)
+        b1, se1, ll1 = cox_fit(np.column_stack([B, z]), tt, ee, ridge=0.0, full=True)
+        b, se = b1[-1], se1[-1]; lr = 2 * (ll1 - ll0)
+        return {"n": int(len(idx)), "deaths": int(ee.sum()), "hr_sd": float(np.exp(b)), "hr_lo": float(np.exp(b - 1.96 * se)),
+                "hr_hi": float(np.exp(b + 1.96 * se)), "z": float(b / se), "p": float(2 * stats.norm.sf(abs(b / se))),
+                "lr_chi2": float(lr), "lr_p": float(stats.chi2.sf(lr, 1))}
+
+    def _landmark(self, days):
+        """people alive `days` (array or scalar) after time zero; time and age re-based there"""
+        days = np.broadcast_to(np.asarray(days, float), self.t.shape)
+        idx = np.flatnonzero(self.t > days)
+        t2 = self.t - days; age2 = self.age + days / YEAR
+        return idx, t2, age2
+
+    def harvest_offsets(self):
+        tz = pd.to_datetime((self.d.photo_year + 1).astype(str) + "-01-01")
+        return np.maximum((HARVEST - tz).dt.days.values.astype(float), 0.0)
+
+    def landmark_harvest(self, face, with_C=False):
+        off = self.harvest_offsets(); idx, t2, age2 = self._landmark(off)
+        r = self._hr(face, t2, self.e, age2, idx, self.C if with_C else None)
+        r["deaths_before_harvest"] = int(((self.e == 1) & (self.t <= off)).sum()); r["deaths_after_harvest"] = int(self.e[idx].sum())
+        return r
+
+    def lag_bands(self, face):
+        """descriptive: HR within 0-3 y and 3-9 y after time zero (the second band as a landmark at 3 y)"""
+        b1 = 3 * YEAR; out = {}
+        t1 = np.minimum(self.t, b1); e1 = ((self.e == 1) & (self.t <= b1)).astype(int)
+        out["0_3y"] = self._hr(face, t1, e1, self.age, np.arange(len(self.t)))
+        idx, t2, age2 = self._landmark(b1)
+        out["3_9y"] = self._hr(face, t2, self.e, age2, idx)
+        return out
+
+    def amendment_1g(self, face):
+        r = {"landmark_2016": guarded(self.landmark_harvest, face), "lag_bands": guarded(self.lag_bands, face)}
+        if hasattr(self, "C"):
+            r["adj_C"] = guarded(self._hr, face, self.t, self.e, self.age, np.arange(len(self.t)), self.C)
+            r["landmark_2016_adj_C"] = guarded(self.landmark_harvest, face, True)
+        return r
+
     def full(self, face, secondary=True):
         res = {"harrell_c_face": harrell(self.t, self.e, face), "harrell_c_age": harrell(self.t, self.e, self.age),
                "cox": self.cox_primary(face), "delta_uno": self.delta_uno(face)}
@@ -307,6 +363,50 @@ def emb_scores(emb_path, df, fit_mask, eval_mask, ncomp=64):
     return ((B - mu) / sd) @ b, int(len(rows_fit))
 
 
+def emb_scores_e1(emb_path, df, fit_mask, eval_mask, ncomp=64):
+    """Amendment 1g, secondary: E1-style first stage. Fitted on training photos 2005-2011 with 10-year
+    administrative censoring: Cox on age spline + sex + sex missing + photo-year spline (unpenalised) and PCA-64 of
+    the embedding (ridge 1 on the components only). The score is the components' contribution."""
+    E = np.load(emb_path); paths = open(emb_path + ".paths.txt").read().split("\n")
+    pos = pd.Series(np.arange(len(paths)), index=paths)
+    rows_fit = np.flatnonzero(fit_mask & (df.photo_year.values >= 2005)); rows_eval = np.flatnonzero(eval_mask)
+    Xf = E[pos[df.path.values[rows_fit]].values]; Xe = E[pos[df.path.values[rows_eval]].values]
+    p = PCA(ncomp, random_state=0).fit(Xf); A, Bm = p.transform(Xf), p.transform(Xe); mu, sd = A.mean(0), A.std(0)
+    f = df.iloc[rows_fit]; t = f.duration_days.values.astype(float); e = ((f.event.values == 1) & (t <= 10 * YEAR)).astype(int)
+    t = np.minimum(t, 10 * YEAR); age = f.age.values.astype(float); py = f.photo_year.values.astype(float)
+    sex = f.gender.values.astype(float)
+    F = np.column_stack([rcs(age, np.percentile(age, [5, 35, 65, 95])), np.nan_to_num(sex, nan=0.5), np.isnan(sex).astype(float),
+                         rcs(py, np.unique(np.percentile(py, [5, 35, 65, 95])))])
+    F = F[:, F.std(0) > 1e-8]; F = (F - F.mean(0)) / F.std(0)
+    b = cox_fit_pen(np.column_stack([F, (A - mu) / sd]), t, e, np.r_[np.full(F.shape[1], 1e-4), np.ones(ncomp)])
+    return ((Bm - mu) / sd) @ b[F.shape[1]:], int(len(rows_fit))
+
+
+def cox_fit_pen(X, t, e, pen, iters=60):
+    """Newton Cox (Breslow) with a per-coefficient ridge; checked against cox_fit to 1e-8 (exploration E1b)"""
+    order = np.argsort(-t, kind="stable"); Xc = X[order] - X[order].mean(0); es = e[order].astype(float)
+
+    def parts(b):
+        eta = Xc @ b; c = eta.max(); w = np.exp(eta - c); W = np.cumsum(w)
+        ll = (es * (eta - c - np.log(W))).sum() - 0.5 * (pen * b * b).sum()
+        m = np.cumsum(w[:, None] * Xc, 0) / W[:, None]; g = (es[:, None] * (Xc - m)).sum(0) - pen * b
+        cj = np.cumsum((es / W)[::-1])[::-1]
+        H = (Xc * (w * cj)[:, None]).T @ Xc - (m * es[:, None]).T @ m + np.diag(pen)
+        return ll, g, H
+    b = np.zeros(X.shape[1]); ll, g, H = parts(b)
+    for _ in range(iters):
+        step = np.linalg.solve(H, g); s = 1.0
+        while True:
+            ll2, g2, H2 = parts(b + s * step)
+            if ll2 >= ll - 1e-10 or s < 1e-6:
+                break
+            s /= 2
+        b = b + s * step; done = abs(ll2 - ll) < 1e-9; ll, g, H = ll2, g2, H2
+        if done:
+            break
+    return b
+
+
 def c_gain(ev, face):
     """descriptive in-sample gain in Harrell's C from adding the face to age + sex (Cox fitted on the same rows)"""
     Xa = ev.base; Xb = np.column_stack([Xa, zscore(face)])
@@ -326,6 +426,8 @@ def main():
     ap.add_argument("--flags", required=True, help="sensitivity_flags.csv from build_flags.py")
     ap.add_argument("--emb", nargs="*", default=[]); ap.add_argument("--out", required=True)
     ap.add_argument("--boot", type=int, default=500); ap.add_argument("--repeats", type=int, default=5)
+    ap.add_argument("--covars", required=True, help="Amendment 1g: wd_covars.json (Wikidata P106/P27)")
+    ap.add_argument("--aux", nargs="*", default=[], help="Amendment 1g: other files hashed into the freeze (e.g. embed_masked.py)")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     if a.mode == "freeze":
@@ -338,10 +440,15 @@ def main():
     df = df.merge(flags, on="qid", how="left", validate="many_to_one")
     if df[FLAG_COLS].isna().any().any():
         raise SystemExit("refused: some people have no sensitivity flags")
+    cov = json.load(open(a.covars))
+    if not all(q in cov for q in df.qid):
+        raise SystemExit("refused: some people have no Wikidata covariates")
+    df["occ"] = [COV.occ_group(cov, q) for q in df.qid]; df["region"] = [COV.region(cov, q) for q in df.qid]
     settings = {"boot": a.boot, "repeats": a.repeats, "tau_years": TAU / YEAR, "horizons": HORIZONS,
                 "emb": sorted(a.emb)}
     files = pred_files(a.preds)
     inventory = {"script": sha(__file__), "csv": sha(a.csv), "flags": sha(a.flags), "settings": settings,
+                 "covars": sha(a.covars), "covars_py": sha(COV.__file__), "aux": {os.path.basename(x): sha(x) for x in a.aux},
                  "preds": {os.path.basename(f): sha(f) for f in files},
                  "emb": {e.split("=", 1)[0]: [sha(e.split("=", 1)[1]), sha(e.split("=", 1)[1] + ".paths.txt")]
                          for e in a.emb}}
@@ -383,6 +490,7 @@ def main():
     for e in a.emb:
         name, path = e.split("=", 1)
         embs[name] = emb_scores(path, df, fit_mask, eval_mask)
+        embs[name + "_e1style"] = emb_scores_e1(path, df, fit_mask, eval_mask)
 
     if a.mode == "test":
         if not (out / "eval_freeze.json").exists():
@@ -428,6 +536,7 @@ def main():
                 sens[name] = guarded(ev.cox_primary, f, keep); sens[name]["excluded"] = int(len(d) - len(keep)) if isinstance(sens[name], dict) else None
             sens["adj_fame_log_sitelinks"] = guarded(ev.cox_primary, f, None, np.log1p(d.sitelinks.values.astype(float))[:, None])
             r["sensitivity"] = sens
+            r["amendment_1g"] = ev.amendment_1g(f)
             ins = ensemble(ins_scores)["rank_normal_mean"]
             r["generalisation_gap"] = {"in_sample_train_2005on": guarded(c_gain, Evaluator(insample, 0, 1), ins),
                                        "evaluation_years": guarded(c_gain, ev, f)}
@@ -437,7 +546,12 @@ def main():
         res["models"][key] = r
     for name, (s, nfit) in embs.items():
         print(f"[frozen {name}] fitted on {nfit}", flush=True)
-        res["models"][f"frozen_{name}"] = {"n_fit": nfit, "primary_rank_normal": ev.full(s, secondary=False)}
+        res["models"][f"frozen_{name}"] = {"n_fit": nfit, "primary_rank_normal": ev.full(s, secondary=False),
+                                           "amendment_1g": ev.amendment_1g(s)}
+    # Amendment 1g: the one confirmatory CLIP hypothesis (its own family, two-sided alpha 0.05): the frozen CLIP
+    # baseline exactly as pre-registered, in people alive at the 2016-01-01 harvest, age + sex adjusted
+    if "frozen_clip" in res["models"]:
+        res["H_CLIP_landmark_2016"] = res["models"]["frozen_clip"]["amendment_1g"]["landmark_2016"]
 
     (out / f"results_{a.mode}.json").write_text(json.dumps(res, indent=1, default=float))
     print("wrote", out / f"results_{a.mode}.json")
@@ -445,6 +559,12 @@ def main():
         p = r["primary_rank_normal"]; c = p["cox"]; u = p["delta_uno"]
         print(f"{k:22s} C_face {p['harrell_c_face']:.3f} | HR/SD {c['hr_sd']:.2f} ({c['hr_lo']:.2f}-{c['hr_hi']:.2f}) "
               f"z {c['z']:.2f} LR p {c['lr_p']:.3g} | dUnoC {u['delta_uno_c']:+.4f} ({u['ci_lo']:+.4f}, {u['ci_hi']:+.4f})")
+        lm = r.get("amendment_1g", {}).get("landmark_2016")
+        if isinstance(lm, dict) and "hr_sd" in lm:
+            print(f"{'':22s} 1g landmark 2016: HR/SD {lm['hr_sd']:.2f} ({lm['hr_lo']:.2f}-{lm['hr_hi']:.2f}) z {lm['z']:.2f} "
+                  f"[{lm['n']} alive, {lm['deaths']} deaths after; {lm['deaths_before_harvest']} before]")
+    if "H_CLIP_landmark_2016" in res:
+        h = res["H_CLIP_landmark_2016"]; print("H_CLIP (confirmatory, Amendment 1g):", {k: h[k] for k in ("hr_sd", "hr_lo", "hr_hi", "z", "p")} if "hr_sd" in h else h)
 
 
 if __name__ == "__main__":

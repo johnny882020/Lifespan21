@@ -152,3 +152,24 @@ Primary set throughout; the E1 CLIP score is recomputed exactly (same folds and 
 
 Until all five checks are done the wording is the reviewer's: exploratory; image selection after death
 and background context not yet excluded.
+
+## E1d: lag-matched check of image selection (descriptive, the reviewer's audit item b; written before running)
+
+The comparison is within the same band of time since the photo: 4-10 years after time zero. Every
+group starts at a landmark 4 years after time zero and is followed for 6 years.
+
+| Group | Photos | People at risk | Deaths in the band |
+|---|---|---|---|
+| Pre | 1996-2005 | 1,307 | 166 |
+| Post | 2011 | 2,666 | 73 |
+
+- In the pre group, the whole band falls before the 2016 harvest, so editors choosing the photo could
+  already know about these deaths.
+- In the post group, the whole band falls after the harvest, so the photo was taken and harvested
+  while the person was alive.
+- The score is refitted out of fold on the two groups together. The first stage uses the base
+  covariates plus CLIP PCA-64, as in E1a.
+- Reported: the HR per SD in each group, and a score × group interaction. DINOv2 is done the same way
+  for comparison.
+- No decision rule. The post group has only 73 deaths, so the result is descriptive. The two groups
+  also differ in photo era.

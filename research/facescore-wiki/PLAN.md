@@ -304,3 +304,55 @@ hash). Reviewer: GO.
   5-year confusion matrix and decision curve need no censoring weights. In the bootstrap, a resampled
   person can fall in both training and held-out folds (negligible optimism with about 6 parameters); one
   cross-validation repeat per resample adds Monte Carlo noise only. Breslow ties in arbitrary order.
+
+## Amendment 1g: image-harvest landmark, frozen-CLIP confirmation, confounders (2026-12-09, before freeze)
+
+**Why.** Exploration E1 is in `explore/EXPLORE.md`. It used training years only and is
+hypothesis-generating. It found that a frozen CLIP image score predicted mortality much more strongly
+than the fine-tuned recipe did. The reviewer then pointed out a source of bias that affects the test too.
+The IMDB-WIKI images were harvested around 2015 (`wiki.mat` is dated 2016-01-16). For anyone who died
+before then, the infobox photo may have been chosen by editors who knew about the death. In the test
+years (photos 2012-15), some deaths fall before the harvest.
+
+**Unchanged.** The primary endpoint, its score, its model, its family and its decision rule are exactly
+as before. The CLIP result in E1 does not change them. The frozen-embedding baselines keep their
+pre-registered specification: PCA-64, ridge 1, Cox on the components only, fitted on photos up to 2011.
+
+**Added (all computed in the one test run):**
+1. **One confirmatory CLIP hypothesis, H-CLIP, in its own family (two-sided α = 0.05).**
+   - Uses the pre-registered frozen-CLIP baseline, unchanged.
+   - Test-year people still alive on 2016-01-01, followed to 2025-01-01, with time and age re-based to the landmark.
+   - Reports HR per SD, adjusted for an age spline, sex and sex missing.
+   - Gives Wald and LR results, and the number of deaths before and after the harvest.
+2. **The 2016-01-01 landmark for every model**, both the primary ensemble and every baseline: unadjusted
+   and adjusted for set C. Descriptive.
+3. **Set C in the test.** Occupation group (P106) and citizenship region (P27) use the fixed mapping in
+   `covars.py`, which is identical to E1. Also log1p(sitelinks) (fetched after the outcome, as already
+   disclosed) and greyscale. Covariates were fetched for all 29,259 people on 2026-12-09; they are
+   metadata only, with no dates or outcomes. They are hashed into the freeze inventory. The HR adjusted
+   for C is reported for every model. Descriptive.
+4. **E1-style CLIP and DINOv2 scores**, labelled as secondary, alongside the pre-registered baselines and
+   never in their place.
+   - The first stage uses age spline, sex, sex missing and photo-year spline, unpenalised, plus PCA-64
+     of the embedding with ridge 1 on the components only.
+   - It is fitted on training photos 2005-2011 with 10-year censoring.
+   - The score is the components' contribution.
+5. **Masked-face CLIP baseline.** Same specification as the frozen-CLIP baseline, but on embeddings of
+   the central face oval (`explore/embed_masked.py`, which is hashed in the freeze through `--aux`).
+   The oval still contains hair, head-wear, glasses and upper clothing. Descriptive.
+6. **Lag bands.** HR within 0-3 years and 3-9 years after time zero (the second as a landmark at 3
+   years), for every model. Descriptive.
+   - In training, the lag-matched check (E1d, 4-10 years after the photo) was inconclusive: CLIP gave
+     HR 1.48 before the harvest and 1.06 (0.76-1.48) after it, from only 73 deaths after.
+
+**Reading.**
+- H-CLIP is the only new inferential claim.
+- If H-CLIP is positive, it would support the hypothesis that a frozen, text-supervised image model
+  carries mortality information beyond age and sex, in people photographed and harvested while alive.
+- It would not show that the signal is causal or biological, or that it comes from the face alone.
+- Everything else under this amendment is descriptive.
+
+**Dry run** on the pilot check years (2010-11, already seen):
+- 4,945 people were alive at the landmark, with 251 deaths after and 129 before.
+- After the landmark, CLIP gives HR 1.34 (1.05-1.72), the E1-style CLIP 1.32, and the pilot fine-tuned
+  ensemble 1.12.
