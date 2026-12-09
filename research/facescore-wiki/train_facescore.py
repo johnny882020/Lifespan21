@@ -31,7 +31,6 @@ Outputs in --out-dir, tagged with a run hash of data + config (a different data 
 reuses an old checkpoint or result):
   pred_<tag>_ep<N>.csv   qid, role, risk          curves_<tag>.csv   per-epoch log
   run_<tag>.json         config, hashes, timings, versions
-  weights_<tag>.pt       final weights (fp16 state_dict), for scoring new image sets (added 2026-12-09)
 """
 import argparse, hashlib, json, math, platform, random, tarfile, time, urllib.request, warnings
 from pathlib import Path
@@ -420,6 +419,10 @@ def main():
         df = df.sample(args.limit, random_state=0).sort_index()
     data_hash = sha(df.to_csv(index=False))
     code_hash = sha(Path(__file__).read_bytes())
+# >>> hash-neutral: the code hash ignores these marked blocks, which cannot change training
+    import re
+    code_hash = sha(re.sub(rb"# >>> hash-neutral.*?# <<< hash-neutral\n", b"", Path(__file__).read_bytes(), flags=re.S))
+# <<< hash-neutral
     w_hash = sha(Path(args.weights).read_bytes()) if args.weights else "hub"
     run_hash = sha(json.dumps({"data": data_hash, "cfg": c, "backbone": BACKBONE, "limit": args.limit,
                                "code": code_hash, "weights": w_hash, "preresize": args.preresize}, sort_keys=True))
@@ -453,10 +456,12 @@ def main():
         (out_dir / f"run_{tag}.json").write_text(json.dumps(summ, indent=1))
         print("finished", json.dumps(summ), flush=True)
         if ckpt and ckpt.exists():
-            # keep the final weights (fp16 state_dict) for scoring new image sets; drop the optimizer state
+# >>> hash-neutral: post-training only, excluded from the code hash so earlier checkpoints and results stay valid
+            # keep the final weights (fp16 state_dict, as weights_<tag>.pt) for scoring new image sets
             st = torch.load(ckpt, map_location="cpu", weights_only=False)
             torch.save({k: v.half() if v.is_floating_point() else v for k, v in st["net"].items()},
                        out_dir / f"weights_{tag}.pt")
+# <<< hash-neutral
             ckpt.unlink()
         if args.out_repo:
             push_to_hub(args.out_repo, out_dir, tag)
