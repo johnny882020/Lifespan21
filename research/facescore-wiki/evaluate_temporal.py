@@ -264,9 +264,12 @@ class Evaluator:
         tz = pd.to_datetime((self.d.photo_year + 1).astype(str) + "-01-01")
         return np.maximum((HARVEST - tz).dt.days.values.astype(float), 0.0)
 
-    def landmark_harvest(self, face, with_C=False):
+    def landmark_harvest(self, face, with_C=False, photo_year_factor=False):
         off = self.harvest_offsets(); idx, t2, age2 = self._landmark(off)
-        r = self._hr(face, t2, self.e, age2, idx, self.C if with_C else None)
+        extra = self.C if with_C else None
+        if photo_year_factor:   # descriptive sensitivity: photo year as a factor (time since the photo at the landmark)
+            extra = pd.get_dummies(self.d.photo_year.astype(int)).astype(float).values[:, 1:]
+        r = self._hr(face, t2, self.e, age2, idx, extra)
         r["deaths_before_harvest"] = int(((self.e == 1) & (self.t <= off)).sum()); r["deaths_after_harvest"] = int(self.e[idx].sum())
         return r
 
@@ -280,7 +283,8 @@ class Evaluator:
         return out
 
     def amendment_1g(self, face):
-        r = {"landmark_2016": guarded(self.landmark_harvest, face), "lag_bands": guarded(self.lag_bands, face)}
+        r = {"landmark_2016": guarded(self.landmark_harvest, face), "lag_bands": guarded(self.lag_bands, face),
+             "landmark_2016_adj_photo_year_factor": guarded(self.landmark_harvest, face, False, True)}
         if hasattr(self, "C"):
             r["adj_C"] = guarded(self._hr, face, self.t, self.e, self.age, np.arange(len(self.t)), self.C)
             r["landmark_2016_adj_C"] = guarded(self.landmark_harvest, face, True)
@@ -361,6 +365,18 @@ def emb_scores(emb_path, df, fit_mask, eval_mask, ncomp=64):
     mu, sd = A.mean(0), A.std(0)
     b = cox_fit((A - mu) / sd, df.duration_days.values[rows_fit].astype(float), df.event.values[rows_fit], ridge=1.0)
     return ((B - mu) / sd) @ b, int(len(rows_fit))
+
+
+def check_emb(emb_path, df):
+    """Amendment 1g condition: every embedding covers exactly the CSV's people, one row per unique path"""
+    E = np.load(emb_path, mmap_mode="r"); paths = open(emb_path + ".paths.txt").read().split("\n")
+    if len(paths) != len(E):
+        raise SystemExit(f"refused: {emb_path} has {len(E)} rows but {len(paths)} paths")
+    if len(set(paths)) != len(paths):
+        raise SystemExit(f"refused: {emb_path} has duplicate paths")
+    if set(paths) != set(df.path):
+        raise SystemExit(f"refused: {emb_path} paths differ from the CSV ({len(set(df.path) - set(paths))} missing, "
+                         f"{len(set(paths) - set(df.path))} extra)")
 
 
 def emb_scores_e1(emb_path, df, fit_mask, eval_mask, ncomp=64):
@@ -463,6 +479,10 @@ def main():
                                                                (df.split == "train").values, "test", "train", "final")
 
     # ---- load and check every input before the test years are opened
+    if a.mode != "dryrun" and "clip" not in [e.split("=", 1)[0] for e in a.emb]:
+        raise SystemExit("refused: H-CLIP (Amendment 1g) needs an embedding named exactly `clip`")
+    for e in a.emb:
+        check_emb(e.split("=", 1)[1], df)
     fam, hashes = load_preds(files)
     if a.mode != "dryrun":
         have = sorted(fam.get(("final", 40), {}))
@@ -564,7 +584,10 @@ def main():
             print(f"{'':22s} 1g landmark 2016: HR/SD {lm['hr_sd']:.2f} ({lm['hr_lo']:.2f}-{lm['hr_hi']:.2f}) z {lm['z']:.2f} "
                   f"[{lm['n']} alive, {lm['deaths']} deaths after; {lm['deaths_before_harvest']} before]")
     if "H_CLIP_landmark_2016" in res:
-        h = res["H_CLIP_landmark_2016"]; print("H_CLIP (confirmatory, Amendment 1g):", {k: h[k] for k in ("hr_sd", "hr_lo", "hr_hi", "z", "p")} if "hr_sd" in h else h)
+        h = res["H_CLIP_landmark_2016"]
+        print("=" * 100 + "\nH-CLIP (confirmatory, Amendment 1g; own family, two-sided alpha 0.05):\n  " +
+              (str({k: h[k] for k in ("hr_sd", "hr_lo", "hr_hi", "z", "p", "lr_p", "n", "deaths", "deaths_before_harvest")})
+               if "hr_sd" in h else "ERROR: " + str(h)) + "\n" + "=" * 100)
 
 
 if __name__ == "__main__":
