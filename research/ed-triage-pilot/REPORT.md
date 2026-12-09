@@ -116,7 +116,21 @@ clinically meaningless. It is the expected leakage from the text block.
 
 ## H4: Ergo-1.0 zero-shot (structured data only)
 
-See `results_ergo.json` (filled in below once the run finished).
+**Not completed: an infrastructure failure, not a model result.**
+
+| Run | What happened |
+|---|---|
+| Run 1 (8 parallel workers) | 458 of 600 calls failed with Bedrock `ThrottlingException` on the new account. Kept unchanged in `results_ergo_run1_throttled.json` and `ergo_predictions_run1.csv`. |
+| Run 2 (Amendment A2: sequential, backoff up to 8 attempts) | The throttling persisted: the first call failed after about 6.5 minutes of retries. The run was stopped. |
+
+- The quota AWS lists is 10 M tokens/min, but the account's effective throughput is far lower. That pattern looks
+  like a limit AWS places on new accounts.
+- The 142 valid answers are not a usable sample. 118 of them are ESI 1, because the strata were processed in order
+  and throttling began partway through. The protocol's rule (invalid counts as ESI 3) makes run 1's weighted figures
+  (sensitivity 0.21, κ 0.21) an artefact. **They are not reported as an Ergo result.**
+- Estimated spend: USD 0.17.
+- To complete H4: wait for the account's limits to lift, or ask AWS for an increase, then run
+  `python run_ergo.py <csv> --rerun-throttled`. The sample, prompt and settings stay unchanged.
 
 ## Limitations
 
