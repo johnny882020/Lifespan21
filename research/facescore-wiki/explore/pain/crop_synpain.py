@@ -20,6 +20,9 @@ ETH = {"0": "Black", "1": "SouthAsian", "2": "MiddleEastern", "3": "Caucasian", 
 root, out = sys.argv[1], sys.argv[2]
 os.makedirs(f"{out}/crops", exist_ok=True)
 files = sorted(glob.glob(f"{root}/**/*.jpg", recursive=True))
+# the Videos folder repeats 40 images of the main folders byte for byte (checked by MD5): keep one copy per file name
+_main = {os.path.basename(f) for f in files if "Videos" not in f}
+files = [f for f in files if "Videos" not in f or os.path.basename(f) not in _main]
 
 # folds: lines "foldk" followed by a python list of file IDs
 txt = open(glob.glob(f"{root}/**/SynPain_folds.txt", recursive=True)[0]).read()

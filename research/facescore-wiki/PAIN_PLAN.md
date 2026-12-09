@@ -154,6 +154,17 @@ acute illness itself and not mortality.
   - A file is kept only if MTCNN finds exactly one face box in each half.
   - Exclusions are counted by class (pain and non-pain files) and by demographic group. A difference in
     exclusion rate above 2 percentage points between classes is reported as a selection caveat.
+  - Logged diff (2026-12-09): the archive's Videos folder repeats 40 main-folder images byte for byte
+    (same MD5 hash). `crop_synpain.py` now keeps one copy, so there are 5,355 unique files.
+  - Result: 5,269 kept and 86 excluded (1.6%).
+    - By class: pain 1.46%, non-pain 1.76%. The 0.3-point gap is under the 2-point threshold, so there is
+      no selection caveat.
+    - By group: men 2.31% vs women 0.94%; Black 2.87%, South Asian 2.58%, the other groups 0.8-0.95%;
+      old 1.97% vs young 1.18%.
+    - Gaps between groups stay within 2.1 points, but face detection fails more often on darker skin. This
+      is reported as a small demographic selection effect.
+  - Padding share (left/right): top 15%/18%, left 7.7%/7.2%, right 6.4%/6.6%, bottom 1.5%/1.2%. The two
+    sides are similar.
 - **Flip-averaged features** (reviewer). For every unit, in both SynPAIN and Delaware, the feature is the
   mean over the crop and its horizontal mirror.
   - For CLIP this is the mean of the 768-d embeddings.
