@@ -242,3 +242,18 @@ about 0.005. One shuffle does not test the pipeline.
 **Change.** C-shuf is repeated with 20 permutations of the train labels (seeds 0–19), using the identical pipeline.
 The check passes if the **mean** val AUC lies in [0.45, 0.55]. The full distribution and the seed-0 value of 0.435 are
 reported. Nothing else changes: models, features, thresholds and the test lock are as frozen in v2.
+
+### Amendment A2 (2026-12-09, after the test set was scored; affects only exploratory H4)
+
+**What happened.** Run 1 of H4 used 8 parallel workers. 458 of the 600 calls failed with Bedrock
+`ThrottlingException` (rate limit) on the new account, both attempts each. These failures cluster in the strata
+that were processed later, ESI 2–5. Appendix A counts an invalid reply as ESI 3, so run 1 measures the rate limit,
+not the model. Run 1 is kept unchanged as `results_ergo_run1_throttled.json` and `ergo_predictions_run1.csv`.
+
+**Change.** Only the 458 throttled encounters are re-scored. The sample, prompt, model, settings, parsing rule and cap
+are identical. The calls run one at a time with exponential backoff (up to 8 attempts; a ThrottlingException is not
+counted as an invalid reply). The 142 valid answers from run 1 are kept. Any encounter that still has no valid
+reply is counted as ESI 3, as before, and is reported.
+
+**Status.** H4 remains descriptive. This is a technical re-run of an infrastructure failure. No prompt or settings
+were changed after any H4 output was seen.

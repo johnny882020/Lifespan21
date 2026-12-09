@@ -55,10 +55,33 @@ def job(i):
     return i, None, "invalid", raw
 
 
-with ThreadPoolExecutor(8) as ex:
-    res = list(ex.map(job, range(len(samp))))
-samp["pred"] = [r[1] for r in res]; samp["status"] = [r[2] for r in res]
-done = samp[samp.status != "skipped_cap"].copy()
+import time
+from botocore.exceptions import ClientError
+if len(sys.argv) > 2 and sys.argv[2] == "--rerun-throttled":  # Amendment A2
+    prev = pd.read_csv(HERE / "ergo_predictions_run1.csv").set_index("encounter_id")
+    samp["pred"] = samp.encounter_id.map(prev.pred); samp["status"] = samp.encounter_id.map(prev.status)
+    todo = np.where(samp.status != "ok")[0]
+    for n, i in enumerate(todo):
+        v, st = None, "invalid"
+        for attempt in range(8):
+            try:
+                v, _ = ask(render(samp.iloc[i]))
+                if v is not None:
+                    st = "ok"; break
+                if attempt >= 1:
+                    break  # one retry for a genuinely invalid reply (Appendix A)
+            except ClientError as e:
+                if e.response["Error"]["Code"] != "ThrottlingException":
+                    raise
+                time.sleep(min(120, 5 * 2 ** attempt))
+        samp.loc[i, "pred"] = v; samp.loc[i, "status"] = st if spend["usd"] < CAP else "skipped_cap"
+        print(n + 1, len(todo), st, round(spend["usd"], 3), flush=True); time.sleep(1)
+    samp["status"] = samp.status.fillna("invalid")
+else:
+    with ThreadPoolExecutor(8) as ex:
+        res = list(ex.map(job, range(len(samp))))
+    samp["pred"] = [r[1] for r in res]; samp["status"] = [r[2] for r in res]
+done = samp[samp.status != "skipped_cap"].copy(); done["pred"] = pd.to_numeric(done.pred, errors="coerce")
 done["pred_used"] = done.pred.fillna(3).astype(int)  # invalid -> ESI 3 (Appendix A)
 # design weights back to the test ESI distribution
 tp = te.esi_level.value_counts(normalize=True); sp = done.esi_level.value_counts(normalize=True)
