@@ -8,7 +8,7 @@ Modes
   test   : the one-time test evaluation. Refuses unless eval_freeze.json matches exactly, all 10 final
            models are present and the test has not been opened before. Writes <out>/TEST_OPENED.
 
-usage: evaluate_temporal.py <mode> --csv wiki_survival.csv --preds DIR [--emb name=emb.npy ...]
+usage: evaluate_temporal.py <mode> --csv wiki_survival.csv --preds DIR --flags sensitivity_flags.csv [--emb name=emb.npy ...]
                             --out DIR [--boot 500] [--repeats 5]
 """
 import argparse, glob, hashlib, json, os, re, sys, time
@@ -110,10 +110,11 @@ class Evaluator:
         self.seed = seed
 
     # primary test: Cox with age spline + sex + face (lifelines, Wald CI, LR test)
-    def cox_primary(self, face, idx=None):
+    def cox_primary(self, face, idx=None, extra=None):
         idx = np.arange(len(self.d)) if idx is None else idx
         z = zscore(face[idx])
-        B = self.base[idx]; B = B[:, B.std(0) > 1e-8]          # e.g. sex is constant within a sex subgroup
+        B = self.base[idx] if extra is None else np.column_stack([self.base[idx], extra[idx]])
+        B = B[:, B.std(0) > 1e-8]                                # e.g. sex is constant within a sex subgroup
         B = (B - B.mean(0)) / B.std(0)
         t, e = self.t[idx], self.e[idx]
         _, _, ll0 = cox_fit(B, t, e, ridge=0.0, full=True)
@@ -232,28 +233,53 @@ class Evaluator:
         res = {"harrell_c_face": harrell(self.t, self.e, face), "harrell_c_age": harrell(self.t, self.e, self.age),
                "cox": self.cox_primary(face), "delta_uno": self.delta_uno(face)}
         if secondary:
-            res.update({"td_auc": self.td_auc(face), "calibration_5y": self.calibration_5y(face),
-                        "age_groups": self.age_groups(face), "subgroups": self.subgroups(face)})
+            for k, fn in (("td_auc", self.td_auc), ("calibration_5y", self.calibration_5y),
+                          ("age_groups", self.age_groups), ("subgroups", self.subgroups)):
+                res[k] = guarded(fn, face)
         return res
 
 
+def guarded(fn, *a, **kw):
+    """secondary analyses must never stop the one-time test run: an error is recorded instead"""
+    try:
+        return fn(*a, **kw)
+    except Exception as ex:
+        return {"error": f"{type(ex).__name__}: {ex}"}
+
+
 # ---------------------------------------------------------------- inputs
-PRED_RE = re.compile(r"pred_(?P<stage>[a-z]+)_(?P<mode>[a-z]+)_seed(?P<seed>\d+)_(?P<hash>\w+?)_ep(?P<ep>\d+)\.csv$")
+PRED_RE = re.compile(r"pred_(?P<stage>[a-z]+)_(?P<mode>[a-z]+)_seed(?P<seed>\d+)_(?P<hash>[0-9a-f]+)_ep(?P<ep>\d+)\.csv$")
+FLAG_COLS = ["greyscale", "age_lt10", "age_gt95", "death_conflict", "death_jan1", "sitelinks"]
 
 
-def load_preds(pred_dir, eval_rows, role_col, role_value):
-    """{(stage, epoch): {seed: risk aligned to eval_rows}} for files under pred_dir (recursive)"""
-    fam = {}
-    for f in sorted(glob.glob(str(Path(pred_dir) / "**" / "pred_*.csv"), recursive=True)):
-        m = PRED_RE.search(os.path.basename(f))
-        if not m or os.path.basename(f).startswith("pred_smoke"):
-            continue
-        p = pd.read_csv(f); p = p[p.role == role_value]
-        r = eval_rows[["qid"]].merge(p[["qid", "risk"]], on="qid", how="left").risk.values
-        if np.isnan(r).any() or not np.isfinite(r).all():
-            raise SystemExit(f"{f}: {np.isnan(r).sum()} missing or non-finite scores for the evaluation rows")
-        fam.setdefault((m["stage"], int(m["ep"])), {})[int(m["seed"])] = r
-    return fam
+def pred_files(pred_dir):
+    return sorted(f for f in glob.glob(str(Path(pred_dir) / "**" / "pred_*.csv"), recursive=True)
+                  if PRED_RE.search(os.path.basename(f)) and not os.path.basename(f).startswith("pred_smoke"))
+
+
+def load_preds(files):
+    """{(stage, epoch): {seed: DataFrame(qid, role, risk)}} and {stage: run hash}; one run hash per stage"""
+    fam, hashes = {}, {}
+    for f in files:
+        m = PRED_RE.search(os.path.basename(f)); st = m["stage"]
+        if hashes.setdefault(st, m["hash"]) != m["hash"]:
+            raise SystemExit(f"refused: stage {st} has prediction files from two runs ({hashes[st]}, {m['hash']})")
+        key, seed = (st, int(m["ep"])), int(m["seed"])
+        if seed in fam.get(key, {}):
+            raise SystemExit(f"refused: duplicate {key} seed {seed}: {f}")
+        fam.setdefault(key, {})[seed] = pd.read_csv(f)
+    return fam, hashes
+
+
+def align(p, rows, role):
+    """scores of `rows` (by qid) from prediction frame p restricted to `role`; None if the role is absent"""
+    q = p[p.role == role]
+    if q.empty:
+        return None
+    r = rows[["qid"]].merge(q[["qid", "risk"]], on="qid", how="left").risk.values
+    if np.isnan(r).any() or not np.isfinite(r).all():
+        raise SystemExit(f"refused: {int((~np.isfinite(r)).sum())} missing or non-finite scores for role {role}")
+    return r
 
 
 def ensemble(scores):
@@ -266,16 +292,25 @@ def ensemble(scores):
 def emb_scores(emb_path, df, fit_mask, eval_mask, ncomp=64):
     """frozen-embedding baseline: PCA(64) + Cox on face PCs only, fitted on the training years"""
     E = np.load(emb_path); paths = open(emb_path + ".paths.txt").read().split("\n")
+    if len(paths) != len(E):
+        raise SystemExit(f"refused: {emb_path} has {len(E)} rows but {len(paths)} paths")
     pos = pd.Series(np.arange(len(paths)), index=paths)
     have = df.path.isin(pos.index).values
     rows_fit = np.flatnonzero(fit_mask & have); rows_eval = np.flatnonzero(eval_mask)
     if not have[rows_eval].all():
-        raise SystemExit(f"{emb_path}: {int((~have[rows_eval]).sum())} evaluation people have no embedding")
+        raise SystemExit(f"refused: {emb_path}: {int((~have[rows_eval]).sum())} evaluation people have no embedding")
     Xf = E[pos[df.path.values[rows_fit]].values]; Xe = E[pos[df.path.values[rows_eval]].values]
     p = PCA(ncomp, random_state=0).fit(Xf); A, B = p.transform(Xf), p.transform(Xe)
     mu, sd = A.mean(0), A.std(0)
     b = cox_fit((A - mu) / sd, df.duration_days.values[rows_fit].astype(float), df.event.values[rows_fit], ridge=1.0)
     return ((B - mu) / sd) @ b, int(len(rows_fit))
+
+
+def c_gain(ev, face):
+    """descriptive in-sample gain in Harrell's C from adding the face to age + sex (Cox fitted on the same rows)"""
+    Xa = ev.base; Xb = np.column_stack([Xa, zscore(face)])
+    ca = harrell(ev.t, ev.e, Xa @ cox_fit(Xa, ev.t, ev.e)); cb = harrell(ev.t, ev.e, Xb @ cox_fit(Xb, ev.t, ev.e))
+    return {"c_age_sex": ca, "c_age_sex_face": cb, "gain": cb - ca, "n": len(ev.d), "deaths": int(ev.e.sum())}
 
 
 def sha(path):
@@ -287,77 +322,114 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["dryrun", "freeze", "test"])
     ap.add_argument("--csv", required=True); ap.add_argument("--preds", required=True)
+    ap.add_argument("--flags", required=True, help="sensitivity_flags.csv from build_flags.py")
     ap.add_argument("--emb", nargs="*", default=[]); ap.add_argument("--out", required=True)
     ap.add_argument("--boot", type=int, default=500); ap.add_argument("--repeats", type=int, default=5)
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     df = pd.read_csv(a.csv)
+    flags = pd.read_csv(a.flags)
+    df = df.merge(flags, on="qid", how="left", validate="many_to_one")
+    if df[FLAG_COLS].isna().any().any():
+        raise SystemExit("refused: some people have no sensitivity flags")
     settings = {"boot": a.boot, "repeats": a.repeats, "tau_years": TAU / YEAR, "horizons": HORIZONS,
                 "emb": sorted(a.emb)}
-    pred_files = sorted(f for f in glob.glob(str(Path(a.preds) / "**" / "pred_*.csv"), recursive=True)
-                        if not os.path.basename(f).startswith("pred_smoke"))
-    inventory = {"script": sha(__file__), "csv": sha(a.csv), "settings": settings,
-                 "preds": {os.path.basename(f): sha(f) for f in pred_files},
-                 "emb": {e.split("=", 1)[0]: sha(e.split("=", 1)[1]) for e in a.emb}}
+    files = pred_files(a.preds)
+    inventory = {"script": sha(__file__), "csv": sha(a.csv), "flags": sha(a.flags), "settings": settings,
+                 "preds": {os.path.basename(f): sha(f) for f in files},
+                 "emb": {e.split("=", 1)[0]: [sha(e.split("=", 1)[1]), sha(e.split("=", 1)[1] + ".paths.txt")]
+                         for e in a.emb}}
 
+    if a.mode == "dryrun":
+        eval_mask, fit_mask, role_val, fit_role, main_stage = ((df.pilot_role == "check").values,
+                                                               (df.pilot_role == "fit").values, "check", "fit", "pilot")
+        if (df.split[eval_mask] != "train").any():
+            raise SystemExit("dry run must not touch the test years")
+    else:
+        eval_mask, fit_mask, role_val, fit_role, main_stage = ((df.split == "test").values,
+                                                               (df.split == "train").values, "test", "train", "final")
+
+    # ---- load and check every input before the test years are opened
+    fam, hashes = load_preds(files)
+    if a.mode != "dryrun":
+        have = sorted(fam.get(("final", 40), {}))
+        if have != list(range(N_FINAL)):
+            raise SystemExit(f"refused: final epoch-40 seeds are {have}, need 0-{N_FINAL - 1}")
+        if any(st == "pilot" for st, _ in fam):
+            raise SystemExit("refused: pilot prediction files must not be in --preds for freeze/test")
     if a.mode == "freeze":
-        finals = [f for f in inventory["preds"] if f.startswith("pred_final_") and f.endswith("_ep40.csv")]
-        if len(finals) != N_FINAL:
-            raise SystemExit(f"freeze refused: {len(finals)} final epoch-40 prediction files, need {N_FINAL}")
         (out / "eval_freeze.json").write_text(json.dumps(inventory, indent=1))
-        print("frozen:", out / "eval_freeze.json"); return
+        print("frozen:", out / "eval_freeze.json", "| run hashes", hashes); return
+
+    d = df[eval_mask].reset_index(drop=True)
+    insample = df[fit_mask & (df.photo_year >= 2005)].reset_index(drop=True)   # generalisation gap, similar case mix
+    scores, ins_scores = {}, {}
+    for key, seeds in fam.items():
+        al = {s: align(p, d, role_val) for s, p in seeds.items()}
+        if any(v is None for v in al.values()):
+            continue                                       # e.g. a file without evaluation rows
+        scores[key] = al
+        if key == (main_stage, 40):
+            ins_scores = {s: align(p, insample, fit_role) for s, p in seeds.items()}
+    if (main_stage, 40) not in scores:
+        raise SystemExit(f"refused: no {main_stage} epoch-40 scores for the evaluation rows")
+    embs = {}
+    for e in a.emb:
+        name, path = e.split("=", 1)
+        embs[name] = emb_scores(path, df, fit_mask, eval_mask)
 
     if a.mode == "test":
-        if (out / "TEST_OPENED").exists():
-            raise SystemExit("the test years were already opened: " + (out / "TEST_OPENED").read_text())
         if not (out / "eval_freeze.json").exists():
             raise SystemExit("refused: no eval_freeze.json; run `freeze` after the reviewer has passed the script")
         frozen = json.loads((out / "eval_freeze.json").read_text())
         if frozen != inventory:
             diff = [k for k in inventory if inventory[k] != frozen.get(k)]
             raise SystemExit(f"refused: inputs differ from eval_freeze.json in {diff}")
-        (out / "TEST_OPENED").write_text(time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()))
-        eval_mask, fit_mask, role_col, role_val = (df.split == "test").values, (df.split == "train").values, "role", "test"
-    else:
-        eval_mask, fit_mask, role_col, role_val = (df.pilot_role == "check").values, (df.pilot_role == "fit").values, "role", "check"
-        if (df.split[eval_mask] != "train").any():
-            raise SystemExit("dry run must not touch the test years")
+        log = out / "TEST_OPENED"
+        if log.exists():
+            print("NOTE: the test years were opened before; this is an exact re-run of the frozen inputs:\n" + log.read_text())
+        with open(log, "a") as fh:     # every attempt is logged; inputs are frozen, so a re-run cannot change them
+            fh.write(time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()) + "\n")
 
-    d = df[eval_mask].reset_index(drop=True)
-    print(f"{a.mode}: {len(d)} people, {int(d.event.sum())} deaths in the evaluation years; boot {a.boot}", flush=True)
+    # ---- analyses
+    print(f"{a.mode}: {len(d)} people, {int(d.event.sum())} deaths in the evaluation years; boot {a.boot}; "
+          f"run hashes {hashes}", flush=True)
     ev = Evaluator(d, a.boot, a.repeats)
-    fam = load_preds(a.preds, d, role_col, role_val)
-    res = {"mode": a.mode, "inventory": inventory, "n": len(d), "deaths": int(d.event.sum()), "models": {}}
-    main_stage = "final" if a.mode == "test" else "pilot"
-
-    for (stage, ep), seeds in sorted(fam.items()):
+    res = {"mode": a.mode, "inventory": inventory, "run_hashes": hashes, "n": len(d), "deaths": int(d.event.sum()),
+           "min_followup_days": float(d.duration_days[d.event == 0].min()), "models": {}}
+    for (stage, ep), seeds in sorted(scores.items()):
         ens = ensemble(seeds)
         primary = stage == main_stage and ep == 40
-        key = f"{stage}_ep{ep}"; r = {"seeds": sorted(seeds)}
+        key = f"{stage}_ep{ep}"; r = {"seeds": sorted(seeds), "run_hash": hashes[stage]}
         print(f"[{key}] {len(seeds)} models", flush=True)
         r["primary_rank_normal"] = ev.full(ens["rank_normal_mean"], secondary=primary)
         for k in ("raw_mean", "z_mean"):
             r[k] = {"harrell_c_face": harrell(ev.t, ev.e, ens[k]), "cox": ev.cox_primary(ens[k])}
             if primary:
-                r[k]["delta_uno"] = ev.delta_uno(ens[k])
-        per = {s: {"harrell_c_face": harrell(ev.t, ev.e, v), "cox": ev.cox_primary(v)} for s, v in sorted(seeds.items())}
+                r[k]["delta_uno"] = guarded(ev.delta_uno, ens[k])
+        per = {s: {"harrell_c_face": harrell(ev.t, ev.e, v), "cox": guarded(ev.cox_primary, v)} for s, v in sorted(seeds.items())}
         r["per_model"] = per
         cs = [p["harrell_c_face"] for p in per.values()]
         r["stability"] = {"c_face_mean": float(np.mean(cs)), "c_face_sd": float(np.std(cs, ddof=1)) if len(cs) > 1 else None,
                           "c_face_ensemble": r["primary_rank_normal"]["harrell_c_face"]}
-        if stage == main_stage and ep == 40 and len(seeds) >= 3:
-            r["first3_rank_normal"] = ev.cox_primary(ensemble({s: seeds[s] for s in sorted(seeds)[:3]})["rank_normal_mean"])
+        if primary and len(seeds) >= 3:
+            r["first3_rank_normal"] = guarded(ev.cox_primary, ensemble({s: seeds[s] for s in sorted(seeds)[:3]})["rank_normal_mean"])
         if primary:
-            old = d.age.values > 95
-            r["sensitivity_age_le95"] = ev.cox_primary(ens["rank_normal_mean"], np.flatnonzero(~old))
+            f = ens["rank_normal_mean"]; sens = {}
+            for name, col in (("excl_age_gt95", "age_gt95"), ("excl_age_lt10", "age_lt10"), ("excl_greyscale", "greyscale"),
+                              ("excl_death_conflict", "death_conflict"), ("excl_death_jan1", "death_jan1")):
+                keep = np.flatnonzero(d[col].values == 0)
+                sens[name] = guarded(ev.cox_primary, f, keep); sens[name]["excluded"] = int(len(d) - len(keep)) if isinstance(sens[name], dict) else None
+            sens["adj_fame_log_sitelinks"] = guarded(ev.cox_primary, f, None, np.log1p(d.sitelinks.values.astype(float))[:, None])
+            r["sensitivity"] = sens
+            ins = ensemble(ins_scores)["rank_normal_mean"]
+            r["generalisation_gap"] = {"in_sample_train_2005on": guarded(c_gain, Evaluator(insample, 0, 1), ins),
+                                       "evaluation_years": guarded(c_gain, ev, f)}
         if stage == "shuffled":
             c = r["primary_rank_normal"]["harrell_c_face"]
             r["control_pass"] = bool(abs(c - 0.5) < 0.03)
         res["models"][key] = r
-
-    for e in a.emb:
-        name, path = e.split("=", 1)
-        s, nfit = emb_scores(path, df, fit_mask, eval_mask)
+    for name, (s, nfit) in embs.items():
         print(f"[frozen {name}] fitted on {nfit}", flush=True)
         res["models"][f"frozen_{name}"] = {"n_fit": nfit, "primary_rank_normal": ev.full(s, secondary=False)}
 

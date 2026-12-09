@@ -280,3 +280,27 @@ Extreme scores were transient: no image had |z| > 20 in the saved epoch 16/20/40
 epoch 40 every |z| ≤ 4. Pilot runs took 2.63 GPU-hours per model; no non-finite score or loss occurred.
 The final runs' code differs from the pilot's only by an exact count of skipped training steps (new run
 hash). Reviewer: GO.
+
+### Amendment 1f (9 Dec 2026, evaluation script review; before freeze and before the test years are opened)
+* **Cox fitting**: lifelines' CoxPHFitter failed to converge or gave wrong estimates on this data (pilot
+  seed 0: z 0.15 vs 2.25). Every Cox fit in the evaluation uses the Newton-Raphson fitter of the training
+  monitor (Breslow ties), which reproduces the monitor exactly; Wald z² ≈ LR χ². lifelines is used only for
+  Kaplan-Meier and log-rank.
+* **One-time test, hardened**: every input (prediction files, one run hash per stage, seeds 0-9 at
+  epoch 40, embeddings and their row maps, sensitivity flags) is loaded and checked before the test years
+  are opened. Secondary analyses record errors instead of stopping the run. An exact re-run of the frozen
+  inputs is allowed and every attempt is logged in TEST_OPENED; the inputs are hashed, so a re-run cannot
+  change anything.
+* **Sensitivity flags** are a side file (`sensitivity_flags.csv`, built by `build_flags.py`, hashed into
+  the freeze): greyscale/scanned photo, age < 10, age > 95, conflicting Wikidata death dates, death
+  recorded on 1 January, number of Wikidata sitelinks (fame, fetched 9 Dec 2026). Analyses on the
+  primary score: each exclusion in turn, and adjustment for log(1 + sitelinks).
+* **Deferred, not run before the test**: observed vs expected deaths from life tables by age and sex.
+  It describes the cohort's death recording and does not use face scores; if done, it is reported as
+  descriptive and was not used for any decision.
+* **Generalisation gap** (descriptive): in-sample gain in C from adding the face to age + sex, training
+  photos from 2005 on, vs the same quantity in the test years.
+* **Disclosures**: minimum test follow-up is 9.0 years, so 5-year status is known for everyone and the
+  5-year confusion matrix and decision curve need no censoring weights. In the bootstrap, a resampled
+  person can fall in both training and held-out folds (negligible optimism with about 6 parameters); one
+  cross-validation repeat per resample adds Monte Carlo noise only. Breslow ties in arbitrary order.
